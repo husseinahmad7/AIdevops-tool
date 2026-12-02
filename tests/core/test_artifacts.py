@@ -3,7 +3,7 @@ import tarfile
 
 import pytest
 
-from aidevops.artifacts import inspect_archive
+from aidevops.artifacts import inspect_archive, source_image
 from aidevops.errors import OpsError
 from conftest import image_archive, request
 
@@ -99,3 +99,61 @@ def test_tampering_prevents_admission(host, release_factory):
     host.store.blob(blob).write_bytes(b"corrupted")
     with pytest.raises(OpsError, match="corrupted"):
         request(host, "agent", "apply", {"plan_hash": plan})
+
+
+def test_local_source_image_needs_no_registry_or_new_podman_flags():
+    class OfflineImages:
+        def json(self, args):
+            assert args == ["podman", "image", "inspect", "localhost/my-app:v1"]
+            return [{"Id": "a" * 64, "Os": "linux", "Architecture": "amd64"}]
+
+        def run(self, *_args, **_kwargs):
+            pytest.fail("A matching local image must not contact a registry")
+
+    assert (
+        source_image(OfflineImages(), "localhost/my-app:v1", "linux/amd64") == "a" * 64
+    )
+
+
+@pytest.mark.parametrize(
+    "existing", [None, {"Id": "b" * 64, "Os": "linux", "Architecture": "arm64"}]
+)
+def test_missing_or_wrong_platform_source_uses_portable_pull(existing):
+    class Images:
+        def __init__(self):
+            self.image = existing
+            self.pulls = 0
+
+        def json(self, _):
+            if self.image is None:
+                raise OpsError("command_failed", "Image absent")
+            return [self.image]
+
+        def run(self, args, **_):
+            assert args == [
+                "podman",
+                "pull",
+                "--platform",
+                "linux/amd64",
+                "docker.io/library/example:v1",
+            ]
+            self.pulls += 1
+            self.image = {"Id": "a" * 64, "Os": "linux", "Architecture": "amd64"}
+
+    images = Images()
+    assert (
+        source_image(images, "docker.io/library/example:v1", "linux/amd64") == "a" * 64
+    )
+    assert images.pulls == 1
+
+
+def test_failed_source_pull_never_becomes_an_image():
+    class BrokenImages:
+        def json(self, _):
+            raise OpsError("command_failed", "Image absent")
+
+        def run(self, *_args, **_kwargs):
+            raise OpsError("command_failed", "Registry unavailable")
+
+    with pytest.raises(OpsError, match="Registry unavailable"):
+        source_image(BrokenImages(), "docker.io/library/example:v1", "linux/amd64")

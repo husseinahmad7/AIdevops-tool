@@ -246,6 +246,47 @@ class Store:
         return Release.model_validate(value)
 
 
+def source_image(commands, reference, platform):
+    """Resolve local images first; Podman 4.x pull has no --policy option."""
+
+    def inspect():
+        values = commands.json(["podman", "image", "inspect", reference])
+        require(
+            isinstance(values, list) and len(values) == 1,
+            "image_identity",
+            "Expected one source image",
+        )
+        return values[0]
+
+    def image_platform(value):
+        return f"{value.get('Os')}/{value.get('Architecture')}" + (
+            "/" + value["Variant"] if value.get("Variant") else ""
+        )
+
+    try:
+        info = inspect()
+    except OpsError as exc:
+        if exc.code != "command_failed":
+            raise
+        info = None
+    if info is None or image_platform(info) != platform:
+        commands.run(
+            ["podman", "pull", "--platform", platform, reference], timeout=1800
+        )
+        info = inspect()
+    require(
+        image_platform(info) == platform,
+        "platform",
+        "Source image platform does not match target",
+    )
+    require(
+        bool(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", info.get("Id", ""))),
+        "image_identity",
+        "Source image has no immutable ID",
+    )
+    return info["Id"]
+
+
 def package(
     root: Path,
     output: Path,
@@ -355,18 +396,8 @@ def package(
                 "image",
                 "Image references must be explicit",
             )
-            commands.run(
-                [
-                    "podman",
-                    "pull",
-                    "--policy=missing",
-                    "--platform",
-                    platform,
-                    reference,
-                ],
-                timeout=1800,
-            )
-            commands.run(["podman", "tag", reference, tag])
+            image = source_image(commands, reference, platform)
+            commands.run(["podman", "tag", image, tag])
         try:
             with tempfile.TemporaryDirectory(prefix="aidevops-export-") as temporary:
                 raw_archive = Path(temporary) / "raw.tar"
