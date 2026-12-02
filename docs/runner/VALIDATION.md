@@ -41,6 +41,32 @@ The release workflow calls the complete Runner workflow before publishing.
 
 ## Continuation evidence, 2026-12-02
 
+### Public repository acceptance
+
+The [public Runner workflow](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/46842331172)
+passed 102 core contracts on both Python 3.11 and 3.13, package builds, and all
+seven real-Docker acceptance cases. Its seven Docker cases passed together in
+229.21 seconds, including application-version rejection before cutover, fresh
+stack verification, Docker restart fencing, PostgreSQL local restore/cutover,
+and systemd runner restart recovery. Four SSH/MCP cases were skipped because no
+enrolled disposable SSH targets were configured. Whole-host reboot, provider
+ACME/HTTPS and off-host host-loss recovery were not exercised by this run.
+
+An initial run failed during image preparation: Ubuntu's packaged Podman lacks
+the newer pull-policy flag. Packaging now inspects local images first, pulls
+missing or wrong-platform images with portable arguments, and tags the inspected
+immutable ID. Matching local images remain usable without a registry. The failed
+run remains visible; it was not reclassified as a passing native test.
+
+The [publication evidence](publication-2026-12-02.json) binds the tested runner
+source digest and commit. The introduction page is published separately through
+GitHub Pages, with desktop/mobile browser, keyboard, copy, and reduced-motion
+checks. Two automated GitHub HTML documentation requests were rate-limited;
+their paths exist in the published repository. Pages itself and its assets
+returned successfully.
+
+### Earlier local continuation
+
 The Farah/Schooms continuation passes 97 core tests on local Python 3.13,
 including actual local HTTP exchanges for Host headers, version/schema assertions,
 asset checksums, redirects, body limits, truncated responses, slow headers, and
@@ -53,8 +79,8 @@ All eleven integration tests were skipped locally by their explicit environment
 guards. The updated seven-case Docker suite and four SSH/MCP cases still require
 a deliberately disposable real Docker host and enrolled test credentials. The
 new staged bridge-address probes, current verification RPC, and worker drain
-timeout correction have no fresh native Docker/systemd/reboot or provider TLS/
-off-host recovery evidence in this continuation. The October results below apply
+timeout correction had no fresh native evidence at that checkpoint; the public
+acceptance result above supersedes its Docker/systemd gap. The October results below apply
 to their recorded source digest, not automatically to the current source.
 
 ## Recorded local evidence, 2026-10-29

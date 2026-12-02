@@ -64,6 +64,8 @@ jobs:
         working-directory: ${{ matrix.service }}
         run: |
           if [ -d tests ]; then
+            # The legacy FastAPI 0.95 TestClient predates HTTPX's app-argument removal.
+            python -m pip install pytest 'httpx>=0.24,<0.28'
             python -m pytest tests -q
           else
             python -m compileall -q app

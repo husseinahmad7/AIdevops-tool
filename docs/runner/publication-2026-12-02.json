@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "date": "2026-12-02",
+  "context": "Public repository CI acceptance on deliberately disposable GitHub-hosted ubuntu-24.04; separate static GitHub Pages publication",
+  "tested_commit": "7277ebebef56bca26809689a1cb6565ff0a77e96",
+  "source_digest_method": "SHA256 of canonical JSON mapping src/aidevops/*.py relative paths to SHA256 file digests",
+  "source_digest": "417d1cb78a575b4f3cbf7d08c4cb7fb87dd795f1e2e3e730eb85cdb3d97b561d",
+  "runner_workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/46842331172",
+  "passed": {
+    "core_python_3_11": 102,
+    "core_python_3_13": 102,
+    "real_docker_acceptance": 7,
+    "real_docker_seconds": 229.21,
+    "wheel_and_sdist": true,
+    "docker_restart_fencing": true,
+    "postgres_local_restore_cutover": true,
+    "systemd_runner_restart_recovery": true
+  },
+  "skipped": {
+    "ssh_mcp_acceptance": 4,
+    "reason": "No enrolled disposable SSH targets configured"
+  },
+  "initial_failure_preserved": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/46841617591",
+  "initial_failure": "Podman source-image pull used a newer unsupported policy flag; corrected with inspect-before-pull and immutable-ID tagging",
+  "page": {
+    "url": "https://husseinahmad7.github.io/AIdevops-tool/",
+    "deployment": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/46841617618",
+    "https_status": 200,
+    "local_browser_widths": [
+      1440,
+      768,
+      390,
+      320
+    ],
+    "live_mobile_width": 390,
+    "walkthrough_keyboard_copy_reduced_motion": true,
+    "github_html_link_rate_limits": 2
+  },
+  "not_exercised": [
+    "Whole-host reboot for this source",
+    "Provider-specific application DNS/ACME/HTTPS",
+    "Off-host S3/SFTP and host-loss restoration",
+    "Current source over enrolled restricted SSH",
+    "PostgreSQL major/extension and cross-architecture matrix"
+  ]
+}
