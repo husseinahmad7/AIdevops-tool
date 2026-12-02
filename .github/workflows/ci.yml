@@ -1,29 +1,59 @@
-name: CI
+name: Legacy and formatting
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: legacy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      has_legacy: ${{ steps.select.outputs.has_legacy }}
+      legacy_matrix: ${{ steps.select.outputs.legacy_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        run: python3 scripts/select_ci.py
+
+  formatting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check formatting once
+        run: |
+          pip install pre-commit
+          pre-commit run --all-files
+
   build-test:
-    runs-on: ubuntu-latest
+    needs: scope
+    if: needs.scope.outputs.has_legacy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
-      matrix:
-        service: [api-gateway, user-management, infrastructure-monitor, ai-prediction, log-analysis, cicd-optimization, resource-optimization, natural-language, notification, reporting]
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.legacy_matrix) }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install pre-commit
-        run: |
-          pip install pre-commit
-          pre-commit install-hooks
-          pre-commit run --all-files
 
       - name: Install dependencies
         working-directory: ${{ matrix.service }}
@@ -33,4 +63,8 @@ jobs:
       - name: Run tests
         working-directory: ${{ matrix.service }}
         run: |
-          python -m pytest -q || echo "No tests, skipping"
+          if [ -d tests ]; then
+            python -m pytest tests -q
+          else
+            python -m compileall -q app
+          fi

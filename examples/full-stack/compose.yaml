@@ -1,0 +1,77 @@
+services:
+  api:
+    build: {context: ./app}
+    command: [python, app.py]
+    environment:
+      ROLE: api
+      APP_VERSION: v1
+      PORT: "8080"
+      DB_HOST: db
+      DB_NAME: app
+      DB_USER: app
+      DB_PASSWORD: supplied-separately
+    mem_limit: 128m
+    networks: [app]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  web:
+    build: {context: ./app}
+    command: [python, app.py]
+    environment:
+      ROLE: web
+      APP_VERSION: v1
+      PORT: "8081"
+      API_URL: http://api:8080
+    mem_limit: 64m
+    networks: [app]
+    depends_on:
+      api: {condition: service_healthy}
+  worker:
+    build: {context: ./app}
+    command: [python, app.py]
+    environment:
+      ROLE: worker
+      DB_HOST: db
+      DB_NAME: app
+      DB_USER: app
+      DB_PASSWORD: supplied-separately
+    mem_limit: 64m
+    networks: [app]
+    depends_on:
+      db: {condition: service_healthy}
+  scheduler:
+    build: {context: ./app}
+    command: [python, app.py]
+    environment:
+      ROLE: scheduler
+      DB_HOST: db
+      DB_NAME: app
+      DB_USER: app
+      DB_PASSWORD: supplied-separately
+    mem_limit: 64m
+    networks: [app]
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: supplied-separately
+    mem_limit: 256m
+    volumes: ["database:/var/lib/postgresql/data"]
+    networks: [app]
+    healthcheck:
+      test: [CMD, pg_isready, -U, app, -d, app]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+networks:
+  app: {}
+volumes:
+  database: {}

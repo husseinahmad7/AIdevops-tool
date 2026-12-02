@@ -1,6 +1,6 @@
 # Smoke E2E Test
 
-Run after `docker compose up -d`:
+Run after `docker compose --profile legacy up -d`:
 
 ```bash
 python -m venv .venv && . .venv/bin/activate  # or .venv\Scripts\activate on Windows

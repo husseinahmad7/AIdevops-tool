@@ -1,0 +1,36 @@
+name: Release runner
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+jobs:
+  validate:
+    uses: ./.github/workflows/runner.yml
+    with:
+      full_validation: true
+    permissions:
+      contents: read
+  release:
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[dev,mcp]' && python -m pytest tests/core -q && python -m build
+      - name: Verify tag agrees with package version
+        run: python -c 'import os,aidevops; assert os.environ["GITHUB_REF_NAME"] == "v" + aidevops.__version__'
+      - name: Package agent skills
+        run: tar -czf dist/aidevops-skills.tar.gz .agents/skills
+      - run: cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS
+      - uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        with:
+          subject-path: dist/*
+      - name: Publish versioned artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes

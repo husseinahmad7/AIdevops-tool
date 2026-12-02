@@ -1,0 +1,10 @@
+{
+  "targets": {
+    "production": {
+      "host": "server.example.com",
+      "user": "ado-operator",
+      "host_id": "replace-with-the-enrolled-host-identity",
+      "identity": "~/.ssh/aidevops-operator"
+    }
+  }
+}

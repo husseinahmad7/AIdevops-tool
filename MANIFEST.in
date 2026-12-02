@@ -1,0 +1,7 @@
+recursive-include .agents/skills *.md
+recursive-include examples *.json *.yml *.yaml *.py Dockerfile .containerignore
+recursive-include docs/runner *.md *.json
+recursive-include tests/core *.py
+recursive-include tests/integration *.py
+include uv.lock
+include scripts/select_ci.py

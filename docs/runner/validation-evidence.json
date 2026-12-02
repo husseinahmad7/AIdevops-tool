@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "context": "Disposable local QEMU/KVM Ubuntu 24.04 guest; test-only policy, keys and data; working tree validation, not a production certification",
+  "source_digest_method": "SHA256 of canonical JSON mapping src/aidevops/*.py relative paths to SHA256 file digests",
+  "source_digest": "92fe6003704d1cbc32decc95a4d2014bce571b3f49cb953e333a70a3156b74f4",
+  "versions": {
+    "laptop_python": "3.13.16",
+    "podman": "5.8.6",
+    "host_python": "3.12",
+    "docker": "29.1.3",
+    "docker_api": "1.52",
+    "compose": "2.40.3+ds1-0ubuntu1~24.04.1",
+    "postgres": "17.11",
+    "restic": "0.16.4"
+  },
+  "passed": {
+    "core_contracts": 54,
+    "real_docker_cases": 6,
+    "ssh_mcp_cases": 4,
+    "pre_commit": true,
+    "ruff": true,
+    "wheel_and_sdist": true,
+    "installed_daemon_survived_docker_restart": true,
+    "native_log_policy_containers": 7,
+    "owned_stack_networks_after_retirement": 4
+  },
+  "whole_host_reboot": {
+    "active_schedulers": 1,
+    "application": {
+      "count": 1,
+      "version": "final-reboot"
+    },
+    "completed_at": "2026-10-29T16:59:00.995986+00:00",
+    "current_boot": "da46be5b-e099-492b-99ca-b668a6c1ff7d",
+    "operation_id": "a1c75276ca6945e49c2d62cbd14ca679",
+    "previous_boot": "c08d1ae2-4291-4295-99ac-00b6f6122737",
+    "source_digest": "92fe6003704d1cbc32decc95a4d2014bce571b3f49cb953e333a70a3156b74f4",
+    "started_at": "2026-10-29T16:57:59.361986+00:00",
+    "status": {
+      "action_outcome": "succeeded",
+      "created": "2026-10-29T16:57:59.320456+00:00",
+      "id": "a1c75276ca6945e49c2d62cbd14ca679",
+      "plan": "117150bc862a3369662f57ffdce1389199fd49ae3be9068256be25bfbd81733e",
+      "reason": null,
+      "recovery_outcome": "not_needed",
+      "status": "succeeded",
+      "step": 11,
+      "updated": "2026-10-29T16:58:59.907540+00:00"
+    }
+  },
+  "failure_evidence_preserved": {
+    "operation": "07ada3986b0640758db30c6779826a79",
+    "action_outcome": "failed",
+    "recovery_outcome": "operator_acknowledged",
+    "context": "VM readiness/recovery probes spanned a large clock gap. Verified retained routes/data and fenced the unpromoted candidate before acknowledgement."
+  },
+  "not_exercised": [
+    "Provider-specific DNS/HTTPS path",
+    "Off-host S3/SFTP and host-loss restoration",
+    "PostgreSQL 15/16/18 and custom extensions",
+    "File-log reopen behavior",
+    "Cross-architecture builds"
+  ]
+}

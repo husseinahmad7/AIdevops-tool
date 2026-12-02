@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "host_id": "replace-with-a-unique-host-identity",
+  "stacks": {"demo": "production"},
+  "principals": {
+    "operator": {"capabilities": ["read", "plan", "apply", "approve", "admin"], "stacks": ["demo"]},
+    "agent": {"capabilities": ["read", "plan", "apply"], "stacks": ["demo"]},
+    "observer": {"capabilities": ["read", "plan"], "stacks": ["demo"]},
+    "_scheduler": {"capabilities": ["read", "plan", "apply"], "stacks": ["demo"]}
+  },
+  "auto_deploy": [],
+  "scheduled_backup": [],
+  "gc_enabled": false,
+  "tls": true
+}

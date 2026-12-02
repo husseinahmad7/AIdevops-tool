@@ -1,0 +1,203 @@
+# CLI and durable host runner
+
+AIdevops packages a local Compose application with Podman, transfers sealed images
+over SSH, and operates real Docker on the target. Git providers and registries are
+optional for application deployment. The laptop, an LLM, and the legacy services
+are not in the application's traffic path.
+
+The [deployment lessons](DEPLOYMENT-LESSONS.md) explain the Farah/Schooms review,
+application/asset verification, and selective CI. See the
+[dated free-service review](FREE-SERVICES.md) for provider terms and integration limits.
+
+## Development
+
+```bash
+uv sync --extra dev --extra mcp
+uv run pytest tests/core -q
+uv run ruff check src tests/core tests/integration
+uv run aidevops --help
+uv run python -m build
+```
+
+The initial release is an implementation to validate on disposable infrastructure
+before adopting a production application. See [validation](VALIDATION.md) for
+evidence and remaining environment checks. Unit simulations do not prove Docker
+or PostgreSQL behavior.
+
+## Prepare a host
+
+Use a systemd Linux server with Python 3.11+, real Docker Engine/CLI 28+, Docker Compose
+v2, SSH, and free ingress ports. The Docker unit must be `docker.service`.
+Install Restic for backups and logrotate only when using file-log rotation.
+Podman belongs on the laptop; the host deliberately rejects Podman as its runtime.
+
+Build the wheel locally, or obtain the versioned release artifacts. Published
+artifacts include checksums and GitHub build-provenance attestations. Verify
+provenance with `gh attestation verify WHEEL --repo husseinahmad7/AIdevops-tool`.
+Checksums alone prove integrity, not publisher identity.
+
+On the host, create a root-owned installation and configure a unique public host
+identity and stack/environment assignments using [the example policy](../../examples/host-policy.json):
+
+```bash
+sudo python3 -m venv /opt/aidevops/venv
+sudo /opt/aidevops/venv/bin/pip install /path/to/aidevops_tool-0.1.0-py3-none-any.whl
+sudo /opt/aidevops/venv/bin/aidevops-host install --policy /root/host-policy.json
+sudo /opt/aidevops/venv/bin/aidevops-host enroll operator --public-key /path/to/operator.pub
+sudo /opt/aidevops/venv/bin/aidevops-host enroll agent --public-key /path/to/agent.pub
+```
+
+`install` validates root ownership and writes the systemd unit. `enroll` creates
+a dedicated `ado-PRINCIPAL` account, root-owned authorized keys, a forced command,
+and an exact sudoers entry. It does not grant a general privileged SSH shell.
+The `_scheduler` principal is reserved for root-invoked timers and cannot be enrolled.
+
+Create a private laptop target inventory from [the example](../../examples/targets.json).
+Use `ado-operator` for human administration and `ado-agent` for MCP. Store private
+keys in SSH's normal protected storage, never in the project or prompts. Verify
+the server's SSH host key through your existing trusted administration channel;
+the client always requires known-host verification.
+
+```bash
+aidevops --targets /path/to/targets.json doctor --target production
+```
+
+The returned public `host_id` must match the local inventory. Assignments and
+permissions are host-owned; callers cannot relabel production as development.
+
+## Package and deploy
+
+Start with [the full-stack example](../../examples/full-stack), or run
+`aidevops init PROJECT --stack NAME` interactively. Classify each service and each
+environment/configuration value. Public environment values must be explicit;
+other values require versioned secret references.
+
+Provision a secret through the human credential, without passing it as a command argument:
+
+```bash
+aidevops --targets /path/to/targets.json secret-put database --stack demo --target production
+```
+
+The interactive value is not echoed. Noninteractive use reads stdin, or accepts
+`--from-file FILE`. Copy only the returned `name@version` reference into
+`aidevops.yml`. The example's zero-valued reference is a placeholder, not a usable secret.
+Each version is bound to its stack on the host. Knowing another stack's reference
+does not grant access, and configured backup credentials cannot be mounted into
+application services.
+
+```bash
+aidevops --store /path/outside/project/artifacts package PROJECT --platform linux/amd64
+aidevops --store /path/outside/project/artifacts --targets /path/to/targets.json plan --release RELEASE_HASH --target production
+aidevops --targets /path/to/targets.json approve PLAN_HASH --target production
+aidevops --targets /path/to/targets.json apply PLAN_HASH --target production
+```
+
+`plan` uploads sealed artifacts and returns a canonical host-owned plan with
+before/after service definitions, immutable image identities, secret references,
+expected interruption, preconditions, and recovery scope. No runtime secrets are
+returned. `approve` needs its own capability; `apply` cannot approve itself.
+
+Sealed image identities are SHA-256 digests of the exported configuration. Docker
+29's containerd image store may assign a different local manifest identity. The
+runner re-exports and verifies the imported configuration before recording that
+mapping, then executes the immutable local ID. It never executes a mutable bundle tag.
+
+The human convenience path is:
+
+```bash
+aidevops --targets /path/to/targets.json deploy PROJECT --platform linux/amd64 --target production --approve
+```
+
+This prints the exact plan and requests approval through the authenticated human
+credential. Without `--approve`, only an existing approval or a root-configured
+bounded automatic policy can admit execution. Automatic deployment excludes jobs
+and initial deployment; it cannot change the shared ingress image.
+
+After observing the operation, request current application evidence separately:
+
+```bash
+aidevops --targets /path/to/targets.json verify --target production --stack demo
+```
+
+Declare expected version/schema JSON, public response headers, or asset SHA-256
+checks under `verification` in `aidevops.yml`. The host checks these before cutover
+and through the routed endpoint. Empty verification configuration preserves old
+sealed release identities. `verify` requires read access, returns timestamped
+evidence, and exits nonzero on failed or unknown observations. It does not run
+jobs, change state, or substitute for authenticated browser and recovery testing.
+
+Admission consumes authorization atomically. Retry the same plan through the same
+principal to retrieve its operation; do not generate a fresh deployment after SSH
+loss. `--no-wait` reports admission only. Waiting `deploy`/`apply` exits nonzero for
+failed, cancelled, or needs-attention outcomes, even if recovery succeeded.
+
+## Supported Compose contract
+
+V1 supports up to 64 services and a 512 KiB compiled manifest: local Dockerfile
+contexts, targets, public build arguments, one target platform, classified
+environment/env_file, commands/entrypoints, healthchecks, required dependency
+conditions, owned bridge networks, default-driver named volumes, and declared
+read-only configuration files. `package --build-secret ID=FILE` explicitly grants
+the local builder access to a secret mount. Compose build-secret declarations
+alone do not grant local file access. Symlinked contexts, remote contexts, and
+unsupported BuildKit options fail closed. Privileged emulation is never installed.
+
+HTTP services declare internal port, hostname, readiness path, replica safety,
+and `mem_limit`. Ingress publishes ports; remove per-service published ports.
+Readiness must represent useful service readiness, not a constant success page.
+Configure DNS and reachability before HTTPS promotion. Existing ingress is not
+silently replaced. Production TLS verifies hostname and trust normally.
+Ingress keeps Docker's stable bridge as its default gateway; temporary generation
+connections have lower gateway priority. This prevents address-pool retirement
+from changing the proxy's published-port path.
+
+Application networks are private per generation. Stable dependencies attach to
+the corresponding logical networks, without introducing blue/green application
+alias ambiguity. Stable reverse dependencies and direct HTTP-to-worker discovery
+are unsupported; use a stable queue. HTTP services cannot write shared volumes.
+Image-declared volumes must be mapped explicitly. Anonymous/custom/external
+volumes and implicit adoption are rejected.
+
+Stable resources are keyed independently of release generation. Initial creation
+is supported; changing a stable image, configuration, environment, secrets, mounts,
+or network contract requires a dedicated adapter. Same-major database upgrades
+are not silently applied. Current maintenance covers controlled stateless
+replacement, explicit migration jobs, and PostgreSQL backup/restore.
+
+Jobs require explicit approval and durable execution receipts. Ambiguous jobs
+are not replayed after interruption. Application rollback skips historical
+migrations and requires their recorded success. Queue delivery semantics and
+application idempotency remain application responsibilities.
+
+The tool manages a new owned namespace. Importing existing unmanaged resources
+and data is a separate migration project; it does not infer ownership from names.
+
+## Recovery and operations
+
+```bash
+aidevops status OPERATION --target production
+aidevops inspect --stack demo --target production
+aidevops logs --stack demo --service api --tail 100 --target production
+aidevops cancel OPERATION --target production
+aidevops rollback --stack demo --release RETAINED_HASH --target production
+```
+
+Rollback returns a new reviewable plan based on current state and changes only
+this stack's routes. Application rollback never implies a database rewind.
+Immediate recovery may use the pre-operation routing snapshot only while the
+same operation retains the exclusive host mutation lock.
+
+Workers and schedulers are fenced by disabling restart, draining/stopping,
+verifying termination, and removing the inactive container before replacement.
+Definitions and images remain available for recovery. HTTP cutover is a group
+transition with observed convergence, not a globally atomic switch. Compatibility
+must include old code reading newly written data and mixed queue/message versions.
+
+`needs_attention` blocks further mutations. A human administrator can `resume`
+under the admitted policy after inspection. An ambiguous job still will not be
+blindly recreated. After manual data/runtime reconciliation, `acknowledge` requires
+a reason and the fresh fingerprint from `inspect`; it records
+`operator_acknowledged`, not verified automated recovery. These actions are not MCP tools.
+
+See [architecture](ARCHITECTURE.md), [PostgreSQL and retention](OPERATIONS.md),
+[MCP setup](MCP.md), and [validation evidence](VALIDATION.md).

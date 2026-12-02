@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aidevops-tool"
+version = "0.1.0"
+description = "Journaled, policy-controlled Compose deployments over SSH"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.10,<3", "PyYAML>=6.0.2,<7"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.12,<2"]
+dev = ["pytest>=8,<10", "build>=1.2,<2", "ruff>=0.11,<1", "fastapi>=0.115,<1", "requests>=2.32,<3", "python-jose[cryptography]>=3.4,<4", "black==24.3.0"]
+
+[project.scripts]
+aidevops = "aidevops.cli:main"
+aidevops-host = "aidevops.host:main"
+aidevops-mcp = "aidevops.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/core"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "S602", "S603", "S607"]
+ignore = ["S603", "S607"]

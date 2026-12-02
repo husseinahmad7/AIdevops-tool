@@ -2,7 +2,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 import httpx
 
@@ -20,9 +20,9 @@ class TokenData(BaseModel):
 async def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = datetime.now(timezone.utc) + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(
+        expire = datetime.now(timezone.utc) + timedelta(
             minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES
         )
     to_encode.update({"exp": expire})
@@ -47,7 +47,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
         role: str = payload.get("role")
         if username is None or user_id is None:
             raise credentials_exception
-        token_data = TokenData(username=username, user_id=user_id, role=role)
+        TokenData(username=username, user_id=user_id, role=role)
     except JWTError:
         raise credentials_exception
 
@@ -61,13 +61,11 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
             if response.status_code != 200:
                 raise credentials_exception
             user_data = response.json()
-    except httpx.RequestError:
-        # If user service is down, we'll still accept the token if it's valid
-        user_data = {
-            "id": token_data.user_id,
-            "username": token_data.username,
-            "role": token_data.role,
-        }
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Identity validation unavailable",
+        ) from exc
 
     return user_data
 

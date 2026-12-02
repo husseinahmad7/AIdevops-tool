@@ -91,7 +91,7 @@ Environment:
   - docker compose logs --tail=200 <service>
   - docker compose down
 - Restart a service:
-  - docker compose up -d --build api-gateway
+  - docker compose --profile legacy up -d --build api-gateway
 - Override auth for dev:
   - Some services accept DEBUG=true or AUTH_ENABLED=false; check each service config.
 

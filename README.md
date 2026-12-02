@@ -1,5 +1,25 @@
 # AI DevOps Assistant
 
+[Introduction website](https://husseinahmad7.github.io/AIdevops-tool/)
+
+The new CLI and durable host runner are in [`src/aidevops`](src/aidevops).
+Deploy local Compose applications over SSH with Podman-built sealed artifacts,
+host-side policy and approvals, blue/green HTTP groups, worker fencing, bounded
+logs, and PostgreSQL recovery. No Git provider or central platform is required.
+
+Start with the [runner guide](docs/runner/README.md),
+[full-stack example](examples/full-stack), and
+[MCP/agent setup](docs/runner/MCP.md). See [validation](docs/runner/VALIDATION.md)
+before treating the implementation as proven in your production environment.
+The [Farah/Schooms deployment lessons](docs/runner/DEPLOYMENT-LESSONS.md) now inform
+version/asset verification and selective CI. A
+[dated free-service review](docs/runner/FREE-SERVICES.md) checks directory listings
+against provider terms.
+
+The services documented below are the optional **legacy demonstration**. Its
+unconnected CI/CD provider now returns unavailable, rather than simulated success.
+Start this profile explicitly with `docker compose --profile legacy up -d --build`.
+
 A scalable AI DevOps Assistant using microservices architecture that automates and optimizes DevOps workflows through intelligent monitoring, prediction, and natural language interaction.
 
 ## Project Structure
@@ -39,7 +59,7 @@ OPENROUTER_API_KEY=sk-or-...
 2. Build and start:
 
 ```
-docker compose up -d --build
+docker compose --profile legacy up -d --build
 ```
 
 3. Access:

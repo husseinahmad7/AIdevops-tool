@@ -1,0 +1,95 @@
+# Validation
+
+Run core contracts with `uv run pytest tests/core -q`. They exercise immutable
+artifacts, canonical host authorization, request identity, drift, rollback outcomes,
+Compose rejection, the MCP surface, and legacy false-success removal. Their
+simulated runtime is not Docker evidence.
+
+On a deliberately disposable real-Docker Linux host with Podman and Restic:
+
+```bash
+sudo env AIDEVOPS_DISPOSABLE_HOST=1 .venv/bin/python -m pytest tests/integration -q -s
+```
+
+The test refuses existing AIdevops workloads and non-Docker target engines. It
+builds a real full-stack fixture, imports images without a target registry, checks
+multi-service rollout under traffic, failed readiness and version contracts, scheduler fencing across
+Docker restart, and isolated PostgreSQL restoration followed by data cutover.
+Fixtures are labelled and teardown is limited to their resources. Use only a
+disposable host: Docker restart is intentional.
+
+Alternatively, `AIDEVOPS_PREPARED_STORE=/path/to/store` consumes a sealed Podman
+export produced on another machine. `AIDEVOPS_KEEP_FIXTURE=1` and
+`AIDEVOPS_INTEGRATION_REPORT=/path/to/report.json` retain the lab for independent
+systemd/SSH/reboot checks. The repository's Runner workflow supplies an ephemeral
+Docker host in CI. It does not substitute a Podman daemon for the target.
+
+The optional laptop protocol suite requires an already enrolled disposable host
+with separate `operator` and `agent` entries. It performs an approved rollout of
+the current release, tests admission retry identity, checks the forced-command
+boundary, transfers binary chunks, and talks to the actual MCP stdio server:
+
+```bash
+AIDEVOPS_SSH_TEST_TARGETS=/private/test-targets.json \
+  uv run pytest tests/integration/test_ssh_protocol.py -q
+```
+
+`AIDEVOPS_REUSE_FIXTURE=/private/report.json` with `AIDEVOPS_KEEP_FIXTURE=1`
+reuses a retained disposable lab for targeted checks. Update its policy path if
+installing the normal service moved the authoritative policy to `/etc/aidevops`.
+The release workflow calls the complete Runner workflow before publishing.
+
+## Continuation evidence, 2026-12-02
+
+The Farah/Schooms continuation passes 97 core tests on local Python 3.13,
+including actual local HTTP exchanges for Host headers, version/schema assertions,
+asset checksums, redirects, body limits, truncated responses, slow headers, and
+routed convergence. Container, operation, approval and concurrency cases use
+explicit simulators. Ruff, all pre-commit checks, actionlint, and wheel/source
+distribution builds pass. The
+[dated evidence record](validation-2026-12-02.json) binds the runner source digest.
+
+All eleven integration tests were skipped locally by their explicit environment
+guards. The updated seven-case Docker suite and four SSH/MCP cases still require
+a deliberately disposable real Docker host and enrolled test credentials. The
+new staged bridge-address probes, current verification RPC, and worker drain
+timeout correction have no fresh native Docker/systemd/reboot or provider TLS/
+off-host recovery evidence in this continuation. The October results below apply
+to their recorded source digest, not automatically to the current source.
+
+## Recorded local evidence, 2026-10-29
+
+The implementation was exercised on a separate Ubuntu 24.04 QEMU/KVM guest with
+real Docker 29.1.3 and PostgreSQL 17, using actual Podman 5.8.6 exports from the
+laptop. This was a disposable host with test-only keys, policy, and data.
+
+- 54 core contracts passed on Python 3.13.16.
+- All six Docker acceptance cases passed together: traffic-preserving blue/green,
+  failed readiness with retained service, rollback without migration replay,
+  scheduler fencing across Docker restart, PostgreSQL backup/isolated restore/data
+  cutover, and systemd resume after a runner SIGKILL.
+- All four SSH/MCP acceptance cases passed together against the installed service:
+  forced command, separate approval, idempotent submission, binary transfer,
+  actual stdio MCP discovery/inspection, and refusal of administrative credentials.
+- The installed daemon remained active across a Docker service restart. Managed
+  containers had the native bounded `local` log policy.
+- The final candidate was rebooted during its verification step. The enabled
+  service resumed the same operation to success, kept the stored event count,
+  and left exactly one active scheduler and four owned stack networks.
+- Wheel and source distribution builds, Ruff, and all pre-commit checks passed.
+
+The [machine-readable evidence](validation-evidence.json) records the source
+digest, versions, reboot identity change, and observed operation outcome.
+
+Live testing found and corrected Podman's legacy archive links, Docker's local
+manifest/config identity difference, an ignored routing filename extension,
+gateway changes during network retirement, and retention mixing repositories.
+A VM clock gap also produced a failed readiness/recovery observation; it stayed
+failed and was reconciled explicitly before later tests. No failed action was
+converted into a synthetic success.
+
+Before production use, execute the provider-specific HTTPS/DNS path, off-host
+S3/SFTP backup and host-loss recovery, the
+PostgreSQL-major/image/extension matrix in use, file-log reopen behavior, and
+cross-architecture builds if needed. Missing evidence remains missing; it is not
+a passing deployment guarantee.

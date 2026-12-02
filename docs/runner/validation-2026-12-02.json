@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "review_date": "2026-12-02",
+  "context": "Local working tree continuation; real local HTTP and explicit container/host simulators. Not native deployment conformance.",
+  "source_digest_method": "SHA256 of canonical JSON mapping src/aidevops/*.py relative paths to SHA256 file digests",
+  "source_digest": "2c350c218966e73b02050dcd2c212547a4c0e7e4b2438e0f4c5db9ddb58ddc1d",
+  "versions": {
+    "local_python": "3.13.16",
+    "actionlint": "1.7.12"
+  },
+  "passed": {
+    "core_tests": 97,
+    "real_local_http": true,
+    "ruff": true,
+    "pre_commit": true,
+    "workflow_actionlint": true,
+    "wheel_and_sdist": true
+  },
+  "skipped": {
+    "real_docker_cases": 7,
+    "ssh_mcp_cases": 4,
+    "reason": "No explicitly disposable real Docker host or enrolled disposable SSH targets supplied for this continuation"
+  },
+  "native_evidence_for_current_source": null,
+  "historical_native_evidence": "validation-evidence.json",
+  "reviewed_sources": {
+    "schooms_commit": "8ff15cc21e185f9d11fc9ecb336d5184fa0542d4",
+    "farah_local_checkout": "f042657b026c72157297f6df95943423cf275ad6",
+    "provider_terms": "FREE-SERVICES.md"
+  },
+  "not_exercised": [
+    "Current source on real Docker/systemd/reboot",
+    "Current verification RPC over actual restricted SSH/MCP stdio",
+    "Provider DNS/HTTPS/ACME",
+    "Off-host S3/SFTP and host-loss restoration",
+    "Native PHP/MariaDB/Windows adapters",
+    "Authenticated application browser acceptance"
+  ]
+}

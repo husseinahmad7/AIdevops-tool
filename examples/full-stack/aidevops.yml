@@ -1,0 +1,51 @@
+version: 1
+stack: demo
+mixed_versions_compatible: true
+data_backward_compatible: true
+queue_backward_compatible: true
+soak_seconds: 10
+rollback_seconds: 300
+verification:
+  api:
+    - path: /health
+      headers: {Content-Type: application/json}
+      json_equals: {/version: v1}
+  web:
+    - path: /health
+      json_equals: {/version: v1}
+services:
+  api:
+    role: http
+    replica_safe: true
+    port: 8080
+    domain: api.example.test
+    public_environment: [ROLE, APP_VERSION, PORT, DB_HOST, DB_NAME, DB_USER]
+    secrets:
+      DB_PASSWORD: database@00000000000000000000000000000000
+  web:
+    role: http
+    replica_safe: true
+    port: 8081
+    domain: web.example.test
+    public_environment: [ROLE, APP_VERSION, PORT, API_URL]
+  worker:
+    role: worker
+    public_environment: [ROLE, DB_HOST, DB_NAME, DB_USER]
+    secrets:
+      DB_PASSWORD: database@00000000000000000000000000000000
+  scheduler:
+    role: scheduler
+    public_environment: [ROLE, DB_HOST, DB_NAME, DB_USER]
+    secrets:
+      DB_PASSWORD: database@00000000000000000000000000000000
+  db:
+    role: stateful
+    public_environment: [POSTGRES_USER, POSTGRES_DB]
+    secrets:
+      POSTGRES_PASSWORD: database@00000000000000000000000000000000
+database:
+  service: db
+  name: app
+  user: app
+  assertions:
+    - SELECT count(*) >= 1 FROM events
