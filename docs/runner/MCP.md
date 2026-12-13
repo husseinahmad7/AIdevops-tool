@@ -31,6 +31,30 @@ Use it separately from `operation_status`: a past successful deployment does not
 prove current health, and a healthy recovered stack does not erase a failed action.
 See [deployment lessons and contract configuration](DEPLOYMENT-LESSONS.md).
 
+### Rehearse a backup from an agent
+
+Use `inspect_stack` to get the current release and `list_backups` to select
+the full snapshot ID. Request a plan using these `plan_operation` arguments
+
+```json
+{
+  "target": "production",
+  "release": "CURRENT_RELEASE_HASH",
+  "action": "rehearse",
+  "snapshot": "FULL_SNAPSHOT_ID"
+}
+```
+
+The host already holds the deployed artifacts. No local build or upload is
+needed. Check that `recovery_details.live_storage_cutover` is false, present
+the plan hash for independent human approval, then use `apply_plan` only for
+that exact hash. Read `operation_status` and match the new verification receipt
+in `list_backups` to this operation. Use `verify_stack` for current health.
+A live `restore` requires a separate plan and approval. See the
+[recovery procedure](OPERATIONS.md#rehearse-a-snapshot).
+
+### Allow local checks and builds
+
 For local checks without a build, append
 `--allow-check-project /absolute/project/path` to the server arguments. This
 adds `check_project(project, platform)`. The platform is optional. The tool reads

@@ -94,6 +94,30 @@ aidevops --targets /path/to/targets.json doctor --target production
 The returned public `host_id` must match the local inventory. Assignments and
 permissions are host-owned; callers cannot relabel production as development.
 
+### Choose the HTTPS certificate source
+
+The host policy defaults to `"tls": true` for Traefik ACME with the HTTP
+challenge. Configure public DNS, inbound access and the host's own route to
+each service domain. Reserve `"tls": false` for isolated HTTP testing.
+
+To manage certificates yourself, set `"tls": "provided"` **before creating
+the ingress**. Install one matching, unencrypted PEM key and certificate
+chain covering every routed hostname. Keep them outside the project and
+release store. For the default host state directory, run on the server
+
+```bash
+sudo install -d -o root -g root -m 700 /var/lib/aidevops/ingress/provided
+sudo install -o root -g root -m 600 /secure/path/fullchain.pem /var/lib/aidevops/ingress/provided/fullchain.pem
+sudo install -o root -g root -m 600 /secure/path/privkey.pem /var/lib/aidevops/ingress/provided/privkey.pem
+```
+
+Use regular files. The runner checks ownership, permissions and the key pair.
+It mounts the directory read-only and configures [Traefik's file-based TLS certificates](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/tls/tls-certificates/).
+Both the host and clients must trust the issuing CA. Routed HTTPS probes
+validate the hostname and chain. For a private CA, provision its trust anchor
+separately. You own renewal, ingress reload and verification after replacement.
+Changing the certificate source of an existing ingress requires host maintenance.
+
 ## Package and deploy
 
 Start with [the full-stack example](../../examples/full-stack), or run
@@ -222,6 +246,9 @@ aidevops logs --stack demo --service api --tail 100 --target production
 aidevops cancel OPERATION --target production
 aidevops rollback --stack demo --release RETAINED_HASH --target production
 ```
+
+For database recovery, [rehearse a selected snapshot](OPERATIONS.md#rehearse-a-snapshot)
+before considering a separately approved live restore.
 
 Rollback returns a new reviewable plan based on current state and changes only
 this stack's routes. Application rollback never implies a database rewind.

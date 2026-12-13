@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "source_digest_method": "SHA256 of canonical JSON mapping src/aidevops/*.py relative paths to SHA256 file digests",
+  "source_digest": "407acd4b8f4cd3562eaf9861e4bca2e18c425d260651c43a9b1c30685fd44528",
+  "runner": {
+    "tested_commit": "c1c7438a0f77ddcf240cc4e8e24c05fc4ce468d5",
+    "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145285906",
+    "integration_job": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145285906/job/151179450666",
+    "context": "Ubuntu 24.04, real Docker, HTTP, local encrypted Restic repository, loopback SSH and stdio MCP",
+    "passed": {
+      "core_python_3_11": 148,
+      "core_python_3_13": 148,
+      "wheel_and_sdist": true,
+      "docker": 9,
+      "docker_seconds": 272.1,
+      "ssh_mcp": 4,
+      "ssh_mcp_seconds": 41.44
+    }
+  },
+  "recovery_lab": {
+    "tested_commit": "e8c23e40fd599a3e511f3ccd810bf827eb411f9e",
+    "job": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49146000791/job/151181696984",
+    "context": "KVM guest on a GitHub-hosted runner. The parent served SFTP and probed guest HTTPS over a loopback TCP tunnel using the guest's test CA.",
+    "guest": {
+      "ubuntu": "24.04",
+      "docker": "29.1.3",
+      "compose": "2.40.3",
+      "podman": "4.9.3",
+      "restic": "0.16.4"
+    },
+    "observed": {
+      "guest_rehearsal_before_reboot": true,
+      "repository_packs_read_by_parent": 13,
+      "https_versions_from_parent": [
+        "v1",
+        "reboot-candidate"
+      ],
+      "kernel_boot_id_changed": true,
+      "same_operation_resumed_verification": true,
+      "unique_deployment_steps_observed": 11,
+      "running_schedulers_after_reboot": 1,
+      "guest_rehearsal_after_reboot_with_fresh_cache": true,
+      "live_generation_and_post_backup_write_preserved": true
+    },
+    "prior_attempts": [
+      {
+        "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145297153",
+        "result": "Stopped before provisioning on a cloud-init warning"
+      },
+      {
+        "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145525634",
+        "result": "Stopped before reboot when the candidate route had not converged"
+      }
+    ]
+  },
+  "unverified": [
+    "Provider DNS, public ACME issuance and Internet reachability",
+    "Restoring after loss of the machine from a separate physical failure domain",
+    "Custom certificate renewal and reload",
+    "Other PostgreSQL versions and extensions",
+    "Cross-architecture execution"
+  ],
+  "core_suite_after_ci_selection_tests": {
+    "tested_commit": "e8c23e40fd599a3e511f3ccd810bf827eb411f9e",
+    "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145988099",
+    "passed": {
+      "core_python_3_11": 150,
+      "core_python_3_13": 150,
+      "wheel_and_sdist": true
+    }
+  }
+}

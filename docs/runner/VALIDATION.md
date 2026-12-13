@@ -14,7 +14,8 @@ sudo env AIDEVOPS_DISPOSABLE_HOST=1 .venv/bin/python -m pytest tests/integration
 The test refuses existing AIdevops workloads and non-Docker target engines. It
 builds a real full-stack fixture, imports images without a target registry, checks
 multi-service rollout under traffic, failed readiness and version contracts, scheduler fencing across
-Docker restart, and isolated PostgreSQL restoration followed by data cutover.
+Docker restart, a PostgreSQL rehearsal that preserves a post-backup write, and
+a separate restore that switches storage and returns to the backed-up count.
 Fixtures are labelled and teardown is limited to their resources. Use only a
 disposable host: Docker restart is intentional.
 
@@ -38,6 +39,75 @@ AIDEVOPS_SSH_TEST_TARGETS=/private/test-targets.json \
 reuses a retained disposable lab for targeted checks. Update its policy path if
 installing the normal service moved the authoritative policy to `/etc/aidevops`.
 The release workflow calls the complete Runner workflow before publishing.
+
+## Optional reboot and recovery lab
+
+From the repository's Actions tab, run [Recovery lab](https://github.com/husseinahmad7/AIdevops-tool/actions/workflows/recovery-lab.yml)
+on `main`. This is a separate manual experiment. It requires a GitHub-hosted
+Ubuntu runner with KVM access. GitHub [does not guarantee nested virtualization](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners).
+An unavailable guest leaves this evidence outstanding. Never run the provisioning
+scripts on a workstation or a production server.
+
+The lab checks the signed checksum list and digest of the [Ubuntu cloud image](https://cloud-images.ubuntu.com/noble/current/)
+before boot. It records [cloud-init warnings](https://docs.cloud-init.io/en/latest/explanation/return_codes.html),
+requires initialization to complete without errors and separately checks pinned
+SSH access, hostname and privilege elevation. The parent generates ephemeral keys
+and serves an encrypted Restic repository over restricted SFTP. The guest has
+its own kernel, Docker, PostgreSQL, systemd and a test certificate authority.
+The parent checks the repository with an independent password copy and tests
+HTTPS through a TCP tunnel with hostname and CA validation enabled.
+
+The lab schedules a guest reboot during the candidate's verification period.
+It checks the new kernel boot ID, the original operation ID, a repeated
+verification attempt, one observation of each completed step, a single
+scheduler and the live data count. It sets the Restic cache aside before
+rehearsing again under the installed systemd service. The test uses disposable
+data and credentials. It publishes no repository, keys, database dumps or VM
+images. A passing run covers a guest reboot and recovery across a VM boundary.
+The runner and guest share one physical failure domain. Public DNS and ACME,
+an independent provider, and rebuilding after complete host loss each need
+their own exercise.
+
+## Recovery validation, 2026-12-13
+
+The [runner acceptance run](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145285906)
+tested [c1c7438](https://github.com/husseinahmad7/AIdevops-tool/commit/c1c7438a0f77ddcf240cc4e8e24c05fc4ce468d5).
+Python 3.11 and 3.13 each passed 148 core tests and built both distributions.
+The [disposable host job](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145285906/job/151179450666)
+passed nine real Docker cases in 272.10 seconds and four SSH/MCP cases in
+41.44 seconds. The new PostgreSQL case checks that a write made after backup,
+the live database container ID and the deployed release all survive rehearsal.
+It also checks the verification receipt and removal of temporary resources.
+This job uses local Restic storage and HTTP.
+
+Two initial attempts to run the separate VM lab stopped before reboot. The
+[first](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145297153)
+stopped on a cloud-init warning. The
+[second](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145525634)
+completed a guest SFTP rehearsal and a parent-side HTTPS and repository check.
+It sampled the previous route immediately after entering verification.
+The lab now waits for both backends and HTTPS contracts to converge before
+requesting a reboot. The production rollout loop already performs these checks.
+
+The [recovery lab](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49146000791/job/151181696984)
+passed on [e8c23e4](https://github.com/husseinahmad7/AIdevops-tool/commit/e8c23e40fd599a3e511f3ccd810bf827eb411f9e).
+The runner source is identical to the acceptance build above. With two new
+CI selection tests, the [core suite](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49145988099)
+passed 150 cases on each Python version and both package builds completed.
+
+Both boots reported clean cloud-init status. The guest used Docker 29.1.3, Compose 2.40.3,
+Podman 4.9.3 and Restic 0.16.4. The parent verified the original HTTPS version
+and read all 13 encrypted packs with `restic check --read-data`. After the
+guest reboot, the installed service resumed the same deployment during
+verification. The journal recorded each of the 11 completed steps once.
+One scheduler was running. Rehearsing from SFTP again with a fresh cache
+preserved the new release and the post-backup write. The parent's HTTPS check
+then saw the candidate version.
+
+See the [source digest and separate evidence records](recovery-2026-12-13.json).
+The lab used private test certificates, a TCP tunnel and an SFTP repository
+on the parent. Public HTTPS reachability and recovery from a physically
+independent provider after host loss remain untested.
 
 ## Runner review, 2026-12-13
 

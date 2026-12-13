@@ -7,7 +7,8 @@ Configure one application database in `aidevops.yml`. The adapter covers Postgre
 roles, and recovery assertions. Custom tablespaces are rejected.
 
 Provision immutable secret versions for the Restic password and any provider
-credentials. Then set the host-owned `backup` policy:
+credentials. Configure the host-owned `backup` policy using your own secret
+references and repository address.
 
 ```json
 {
@@ -23,11 +24,13 @@ credentials. Then set the host-owned `backup` policy:
 }
 ```
 
-SFTP repository syntax is `sftp:user@backup-host:/repository`. Initialize the
-encrypted repository with Restic through your existing trusted administration
-workflow. Production requires a declared off-host S3/SFTP destination. The tool
-cannot infer physical fault-domain independence from a URL: the operator must
-ensure storage is independent. Retain the password, provider/SSH access, and
+For [Restic over SFTP](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html),
+use `sftp:user@backup-host:/repository`. Pin the SSH host key and test unattended
+key-based access from the host runner account. Initialize the encrypted
+repository with Restic through your existing trusted administration workflow.
+Production requires a declared off-host S3/SFTP destination. Check that the
+storage remains available after losing the source server. The URL alone
+cannot establish that. Retain the password, provider/SSH access, and
 recovery credentials outside the source host and independently of this repository.
 
 ```bash
@@ -43,8 +46,9 @@ last-good executable artifacts. It does not tar live PostgreSQL data files. It
 does not claim consistency across multiple independently dumped databases or
 other writable application storage. Uploaded snapshots initially have
 `verified=false`.
-Dumping requires private local workspace. Admission estimates space from database
-and referenced artifact sizes; concurrent database growth can still exhaust it.
+
+Dumping requires private local workspace. The runner estimates space from
+database and artifact sizes. Concurrent growth can still exhaust it.
 Successful upload/restore removes plaintext payloads. Interrupted workspaces and
 preserved original data volumes require inspected administrator cleanup.
 
@@ -57,19 +61,57 @@ Restore requires the original destination and matching repository identity.
 Retention failure makes the operation fail while the uploaded snapshot remains
 visible in the ledger.
 
+## Rehearse a snapshot
+
+Use the full 64-character snapshot ID from `backups`. Configure at least one
+boolean SQL assertion that checks real application data. The default
+`SELECT 1` checks connectivity only. The example checks that the events table
+contains at least one row. Have the approving operator review the database,
+image, snapshot, repository identity and `live_storage_cutover: false`
+before authorizing the plan on the host.
+
 ```bash
-aidevops restore --stack demo --snapshot FULL_SNAPSHOT_ID --target production
-aidevops approve PLAN_HASH --target production
-aidevops apply PLAN_HASH --target production
+aidevops backups --stack demo --target production
+aidevops rehearse --stack demo --snapshot FULL_SNAPSHOT_ID --target production
+aidevops approve REHEARSAL_PLAN_HASH --target production
+aidevops apply REHEARSAL_PLAN_HASH --target production
+aidevops backups --stack demo --target production
+aidevops verify --stack demo --target production
 ```
 
-Applying a restore is destructive maintenance. The runner downloads and verifies
-the selected stack-owned snapshot, initializes an isolated same-image PostgreSQL
-container on fresh storage with no network, restores roles/data, and checks
-single-SELECT boolean assertions. Only after those checks does it quiesce writers
-and switch database storage. Original storage remains available and old database
-containers are removed/fenced, not left restartable. Failure stops for inspection;
-it does not automatically rewind data. This is not a read-only rehearsal command.
+The runner verifies the repository identity, snapshot tags, file manifest and
+checksums. It restores roles and data into a fresh, network-isolated PostgreSQL
+container and checks the configured assertions, major version, locale and
+extensions. The live volume, writers, routes and release stay in place. Allow
+disk space for both the download and a second database. The rehearsal holds
+the host mutation lock and shares CPU, memory and disk with the application.
+
+The runner removes its scratch container, volume and downloaded data before
+recording success. A cancellation takes effect at a safe boundary. A cleanup
+failure requires inspection and leaves the operation in `needs_attention`.
+Match `verification_operation` to the operation you just ran and check
+`verification_action` and `verified_at`. An older successful verification
+stays visible if a later attempt fails. The original backup operation stays
+in `operation`. Earlier versions may have no verification receipt.
+
+## Replace live storage
+
+**This operation interrupts writers and replaces live data.** Prepare for
+the loss of writes made after the snapshot. A rehearsal approval cannot
+authorize this plan. Use the new hash returned by `restore`.
+
+```bash
+aidevops restore --stack demo --snapshot FULL_SNAPSHOT_ID --target production
+aidevops approve RESTORE_PLAN_HASH --target production
+aidevops apply RESTORE_PLAN_HASH --target production
+aidevops verify --stack demo --target production
+```
+
+The runner repeats the isolated checks before quiescing writers and switching
+database storage. It preserves the original volume and fences the old database
+container against restart. A verification receipt records the isolated check
+only. Check the operation result and current service health to confirm cutover.
+Failure stops for inspection without automatically rewinding data.
 
 ## Timers
 

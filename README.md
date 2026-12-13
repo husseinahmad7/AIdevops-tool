@@ -38,8 +38,9 @@ Use `--strict` to fail CI on warnings.
 
 The [runner](src/aidevops) stages blue/green HTTP releases, fences workers,
 checks background health during rollout and rotates Docker logs. Application
-rollback keeps current data. [PostgreSQL recovery](docs/runner/OPERATIONS.md)
-has its own authorization and isolated restore checks.
+rollback keeps current data. You can [rehearse a PostgreSQL restore](docs/runner/OPERATIONS.md#rehearse-a-snapshot)
+from an encrypted backup while the live database keeps serving. Replacing live
+storage requires a separate plan and approval.
 
 Packaging requires Podman. Deployment requires an enrolled Linux server with
 systemd, Docker Engine and CLI 28+, Compose v2, and SSH. Start on a disposable
