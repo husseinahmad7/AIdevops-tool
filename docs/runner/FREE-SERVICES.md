@@ -43,3 +43,12 @@ fixture, then run Docker acceptance on a deliberately disposable real Docker
 host. Keep application deployment authorization separate. R2 backup and
 Healthchecks monitoring are candidates for a subsequent integration, not enabled
 features; off-host recovery and missing-heartbeat behavior need their own tests.
+
+## Scheduled checks revisited, 2026-12-13
+
+The [free-for.dev source](https://github.com/ripienaar/free-for-dev#monitoring)
+lists Healthchecks.io for background tasks. Its [Hobbyist plan](https://healthchecks.io/pricing/)
+still lists 20 jobs and 100 entries per job. This can help detect a missed
+daily backup. A signal from the same machine cannot independently establish that
+a remote restore works. The example uses a local heartbeat after a committed
+database write. It sends no public pings and requires no monitoring account.

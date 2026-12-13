@@ -31,10 +31,18 @@ Use it separately from `operation_status`: a past successful deployment does not
 prove current health, and a healthy recovered stack does not erase a failed action.
 See [deployment lessons and contract configuration](DEPLOYMENT-LESSONS.md).
 
-Local preparation executes a Dockerfile and is a distinct permission. Register
-`prepare_release` only by explicitly adding
-`--allow-build-project /absolute/project/path`. Descendant/other paths are not
-implicitly granted. The default read/plan configuration exposes no local build.
+For local checks without a build, append
+`--allow-check-project /absolute/project/path` to the server arguments. This
+adds `check_project(project, platform)`. The platform is optional. The tool reads
+the local project, reports roles, capacity declarations and configuration
+warnings, and never contacts a host. Check access includes reading referenced
+environment files during classification. The report omits values and references.
+
+Building executes the project's Dockerfile. Add
+`--allow-build-project /absolute/project/path` only for trusted projects. This
+enables both `prepare_release` and `check_project` for that directory. Both flags
+can be repeated. Each matches the exact resolved directory, excluding descendants.
+By default the nine remote and inventory tools grant neither local permission.
 
 Use the repository skills in `.agents/skills` for safe deployment, diagnosis,
 application rollback, and PostgreSQL recovery. They are also distributed in the

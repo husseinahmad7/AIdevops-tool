@@ -6,8 +6,8 @@ const stages = [
     blue: "Serving",
     green: "Planned",
     blueDescription: "Keeps serving traffic",
-    greenDescription: "Sealed; not started",
-    description: "Review and authorize the exact host plan before applying it. The candidate is a sealed release; its containers have not started.",
+    greenDescription: "Ready to stage",
+    description: "Review the exact plan on your host. Blue keeps serving while the sealed green release waits for authorization.",
   },
   {
     gate: "Authorized plan admitted",
@@ -15,7 +15,7 @@ const stages = [
     green: "Staged",
     blueDescription: "Still handling requests",
     greenDescription: "Contracts checked",
-    description: "After host authorization, applying the plan starts the candidate beside the current release. Readiness and declared HTTP contracts are checked before traffic moves.",
+    description: "After host authorization, the runner starts green alongside blue. It checks readiness and your version or asset expectations before moving traffic.",
   },
   {
     gate: "Observe the routed release",
@@ -23,19 +23,30 @@ const stages = [
     green: "Serving",
     blueDescription: "Retires after verification",
     greenDescription: "Routes and contracts checked",
-    description: "The route changes to the new generation. Routed checks and a soak period precede retirement; the journal records the action and recovery outcomes separately.",
+    description: "Traffic moves to green. The runner checks routed responses and service health during the soak period before retiring blue.",
   },
 ];
 
+const recovered = {
+  gate: "Rollout failed · Recovery verified",
+  blue: "Serving",
+  green: "Failed",
+  blueDescription: "Previous route restored",
+  greenDescription: "Worker lost its heartbeat",
+  description: "A worker fails its health check after the switch. In this example, the runner restores and verifies blue. The rollout stays marked failed.",
+};
+const recoveryButton = document.getElementById("show-recovery");
+const generationMap = document.getElementById("generation-map");
 const tabs = [...document.querySelectorAll("[role=tab]")];
 const panel = document.getElementById("stage-description");
-function selectStage(index, focus = false) {
-  const stage = stages[index];
+function selectStage(index, focus = false, showRecovery = false) {
+  const stage = showRecovery ? recovered : stages[index];
   tabs.forEach((tab, position) => {
     tab.setAttribute("aria-selected", String(position === index));
     tab.tabIndex = position === index ? 0 : -1;
   });
-  document.getElementById("generation-map").dataset.stage = String(index);
+  generationMap.dataset.stage = showRecovery ? "recovered" : String(index);
+  recoveryButton.textContent = showRecovery ? "Show a successful switch" : "What if a check fails?";
   document.getElementById("gate-label").textContent = stage.gate;
   document.getElementById("blue-badge").textContent = stage.blue;
   document.getElementById("green-badge").textContent = stage.green;
@@ -45,6 +56,11 @@ function selectStage(index, focus = false) {
   panel.setAttribute("aria-labelledby", tabs[index].id);
   if (focus) tabs[index].focus();
 }
+
+recoveryButton.hidden = false;
+recoveryButton.addEventListener("click", () => {
+  selectStage(2, false, generationMap.dataset.stage !== "recovered");
+});
 
 tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => selectStage(index));

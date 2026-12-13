@@ -94,6 +94,14 @@ compression, and a bounded nonblocking buffer. This avoids application stdout
 blocking at the cost of possible drops; log completeness is not guaranteed.
 Changing global Docker defaults and restarting Docker are not necessary.
 
+`verify` and `verify_stack` return `log_policy_match` per live service. A true
+value means Docker reported the expected driver and all five configured options.
+False identifies different settings. Null means there was no configuration to
+compare. This field is diagnostic and separate from the service health result.
+It cannot establish that every message arrived or a rotation already took place.
+See Docker's [local driver options](https://docs.docker.com/engine/logging/drivers/local/)
+and [non-blocking delivery behavior](https://docs.docker.com/engine/logging/configure/#configure-the-delivery-mode-of-log-messages-from-container-to-log-driver).
+
 Bounded tails are labelled by container/service/generation. Before removing old
 containers the runner retains a bounded, best-effort-redacted diagnostic snapshot.
 Audit/operation records are separate from application logs. Their quota blocks

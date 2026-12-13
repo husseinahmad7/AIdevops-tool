@@ -198,7 +198,7 @@ The header pairs the mark and name with compact navigation; at 520px and below
 only the source link remains. Keyboard focus uses an outline (3px, 5px offset),
 pale green on evergreen and focus green on light surfaces.
 
-The opening's **Get started** action moves to the setup section, which links
+The opening's **Try the example** action moves to the setup section, which links
 to **Follow the deployment guide**. Documentation and source links are ordinary
 navigation without simulated operational feedback.
 
@@ -208,7 +208,9 @@ The signature diagram places the local project above the host-policy boundary,
 then shows previous and candidate HTTP generations. Tabs are **Authorize →
 Stage → Switch & verify**. Authorization precedes candidate startup. Staging
 checks readiness and declared contracts; route changes and verification precede
-retirement. Badges and explanatory copy update together.
+retirement. The failure control shows a failed rollout with a verified return
+to blue. The amber candidate badge reads **Failed** and the live panel explains
+what happened. The control can switch back to the successful example.
 
 Tabs use roving focus and Left/Right, Home, and End keys. The panel's accessible
 label follows the selected tab. The traffic marker moves toward the candidate

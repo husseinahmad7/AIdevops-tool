@@ -5,6 +5,8 @@ description: Deploy a local Compose application with AIdevops using sealed artif
 
 Use configured AIdevops MCP tools or the CLI. Host policy is authoritative; this skill grants no permissions.
 
+Before packaging a folder, run `check_project` if that exact project is allowlisted, or `aidevops check PROJECT` when local CLI access is authorized. Report warnings, including placeholder secrets and missing heartbeat checks. Local validation confers no build, SSH or deployment authority. A check-only grant cannot run a Dockerfile.
+
 Inspect the selected stack and verify the intended target. Use the exact prepared release identity. `prepare_release` executes a local Podman build and is available only for explicitly allowlisted projects; read/plan access does not authorize arbitrary local builds.
 
 Request a canonical deployment plan. Review service roles, stable-resource changes, data/queue compatibility, temporary capacity, and expected interruption. Unsupported Compose behavior blocks this adapter; it does not authorize a shell fallback.

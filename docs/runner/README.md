@@ -9,6 +9,34 @@ The [deployment lessons](DEPLOYMENT-LESSONS.md) explain the Farah/Schooms review
 application/asset verification, and selective CI. See the
 [dated free-service review](FREE-SERVICES.md) for provider terms and integration limits.
 
+## Check a folder offline
+
+From this checkout, install the CLI and try the example before enrolling a server.
+
+```bash
+uv sync --locked --extra mcp
+uv run aidevops check examples/full-stack
+```
+
+The command reads local Compose, lifecycle and referenced project files. It
+reports service roles, healthcheck declarations, additional HTTP check counts,
+secret binding counts and total candidate HTTP memory in bytes. It leaves the
+store untouched and runs without a container engine, SSH or a Git provider.
+The fixture reports 201326592 bytes (192 MiB) and four placeholder bindings.
+Replace those bindings with the reference from `secret-put` before deployment.
+
+For CI, use `aidevops check PROJECT --platform linux/amd64 --strict`. A valid
+configuration exits 0. Invalid input exits 1. With `--strict`, warnings exit 2
+and remain available under `data.warnings` in stdout JSON. The JSON `ok` field
+indicates that the check ran. Warnings flag example secret references,
+readiness-only HTTP checks, absent Compose worker or scheduler healthchecks,
+and undeclared upgrade compatibility. A Dockerfile may supply its own check.
+Review the actual image and workload before declaring compatibility.
+
+Local checks cannot establish that an image builds, a host has the referenced
+secrets or sufficient capacity, or a release will run. The host independently
+validates uploaded releases and checks live preconditions at admission.
+
 ## Development
 
 ```bash
@@ -31,10 +59,11 @@ v2, SSH, and free ingress ports. The Docker unit must be `docker.service`.
 Install Restic for backups and logrotate only when using file-log rotation.
 Podman belongs on the laptop; the host deliberately rejects Podman as its runtime.
 
-Build the wheel locally, or obtain the versioned release artifacts. Published
-artifacts include checksums and GitHub build-provenance attestations. Verify
-provenance with `gh attestation verify WHEEL --repo husseinahmad7/AIdevops-tool`.
-Checksums alone prove integrity, not publisher identity.
+Build the wheel locally with `uv run python -m build` after installing the dev
+extra above. Copy the wheel from `dist/` to the host over a trusted channel.
+For an attested release, use
+`gh attestation verify WHEEL --repo husseinahmad7/AIdevops-tool` to verify
+publisher identity in addition to checking the artifact digest.
 
 On the host, create a root-owned installation and configure a unique public host
 identity and stack/environment assignments using [the example policy](../../examples/host-policy.json):
@@ -86,11 +115,19 @@ does not grant access, and configured backup credentials cannot be mounted into
 application services.
 
 ```bash
+aidevops check PROJECT --platform linux/amd64
 aidevops --store /path/outside/project/artifacts package PROJECT --platform linux/amd64
 aidevops --store /path/outside/project/artifacts --targets /path/to/targets.json plan --release RELEASE_HASH --target production
 aidevops --targets /path/to/targets.json approve PLAN_HASH --target production
 aidevops --targets /path/to/targets.json apply PLAN_HASH --target production
 ```
+
+Packaging reuses identical build definitions and identical source image
+references within one invocation. Services retain their own command, environment
+and lifecycle. Changing the Dockerfile, context, build arguments or target
+selects a distinct build. A new invocation resolves inputs again. Each seal
+checks every service's claimed metadata against the verified archive, reading
+each shared image blob once for that seal.
 
 `plan` uploads sealed artifacts and returns a canonical host-owned plan with
 before/after service definitions, immutable image identities, secret references,
@@ -144,6 +181,10 @@ unsupported BuildKit options fail closed. Privileged emulation is never installe
 
 HTTP services declare internal port, hostname, readiness path, replica safety,
 and `mem_limit`. Ingress publishes ports; remove per-service published ports.
+Each HTTP service needs its own hostname. Avoid stack names with overlapping
+route prefixes such as `demo` and `demo--ops`. The host rejects plans that could
+replace another stack's routes. If upgrading the runner invalidates a pending
+plan's runtime fingerprint, inspect the changes and request a fresh plan.
 Readiness must represent useful service readiness, not a constant success page.
 Configure DNS and reachability before HTTPS promotion. Existing ingress is not
 silently replaced. Production TLS verifies hostname and trust normally.

@@ -70,7 +70,7 @@ h1 span { color: var(--mint); }
 .host-gate strong { font-size: .875rem; font-weight: 550; }
 .host-gate > span:last-child { margin-left: auto; font-size: .8125rem; color: #b8cdc6; }
 .generation-map { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; padding-top: 24px; }
-.generation { border-radius: 7px; padding: 15px; border: 1px solid; }
+.generation { display: flex; flex-direction: column; border-radius: 7px; padding: 15px; border: 1px solid; }
 .generation-blue { border-color: #83b5cf; background: #244449; }
 .generation-green { border-color: #637d5f; background: #294332; }
 .generation-heading { display: flex; justify-content: space-between; align-items: center; gap: 7px; margin-bottom: 13px; font-size: .875rem; color: var(--blue); }
@@ -79,7 +79,7 @@ h1 span { color: var(--mint); }
 .generation-green .generation-badge { background: #3e5737; }
 .generation > strong { display: block; font-size: .9375rem; font-weight: 550; }
 .generation-description { display: block; min-height: 38px; margin-top: 3px; font-size: .8125rem; line-height: 1.5; color: #b8cdc6; }
-.generation-services { display: flex; gap: 6px; margin-top: 8px; }
+.generation-services { display: flex; gap: 6px; padding-top: 8px; margin-top: auto; }
 .generation-services span { padding: 0 9px; background: #17312e; border-radius: 3px; font-size: .75rem; color: #d7e5d9; }
 .traffic-rail { grid-column: 1 / -1; position: relative; height: 32px; margin-inline: 23%; }
 .traffic-path { position: absolute; width: 50%; height: 22px; top: 0; border-bottom: 1px solid #547568; }
@@ -90,12 +90,17 @@ h1 span { color: var(--mint); }
 [data-stage="2"] .traffic-marker { left: calc(100% - 7px); background: var(--green); }
 [data-stage="2"] .generation-green { border-color: #c9f5a1; }
 [data-stage="2"] .generation-blue { border-color: #526f65; }
+[data-stage="recovered"] .generation-green { border-color: #c28c71; background: #443a30; }
+[data-stage="recovered"] .generation-green .generation-heading { color: #ffcdab; }
+[data-stage="recovered"] .generation-green .generation-badge { background: #644833; }
 .walkthrough-tabs { display: flex; gap: 4px; padding: 4px; margin-top: 23px; background: #112b27; border-radius: 6px; }
 .walkthrough-tabs button { flex: 1; min-height: 44px; padding: 6px; border: 0; background: transparent; color: #bed0c6; border-radius: 4px; font-size: .875rem; line-height: 1.4; }
 .walkthrough-tabs button:hover { color: #f3f6f1; background: #2b463b; }
 .walkthrough-tabs button[aria-selected="true"] { background: var(--mint); color: #112827; font-weight: 600; }
 .stage-description { min-height: 75px; margin-top: 14px; font-size: .875rem; line-height: 1.6; color: #d2dfd5; }
-.demo-note { padding-top: 13px; font-size: .75rem; color: #b8cdc6; }
+.demo-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 12px; font-size: .8125rem; color: var(--muted); }
+.demo-note button { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--mint); text-decoration: underline; text-underline-offset: .25em; }
+.demo-note button:hover { text-decoration-thickness: 2px; }
 .principles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 36px; padding-block: 24px 31px; border-top: 1px solid #36504a; }
 .principles p { font-size: .9375rem; color: #b8cdc6; }
 .principles span { display: block; color: #f3f6f1; font-weight: 550; margin-bottom: 2px; }
@@ -138,7 +143,7 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospac
 .start-intro > p { margin-block: 25px; max-width: 40ch; color: #496257; }
 .quickstart { min-width: 0; }
 .code-heading { display: flex; align-items: center; justify-content: space-between; color: #193c2d; margin-bottom: 10px; font-size: .875rem; font-weight: 550; }
-.code-heading button { color: #193c2d; background: transparent; border: 1px solid #a0b5a3; border-radius: 4px; padding: 6px 10px; font-size: .8125rem; }
+.code-heading button { min-height: 44px; color: #193c2d; background: transparent; border: 1px solid #a0b5a3; border-radius: 4px; padding: 6px 10px; font-size: .8125rem; }
 .code-heading button:hover { background: #e0eadb; }
 pre { margin: 0; overflow-x: auto; padding: 25px; background: #17332c; color: #e0f3d4; border-radius: 8px; font-size: .8125rem; line-height: 2; tab-size: 2; scrollbar-color: #759272 #17332c; }
 .copy-status { min-height: 24px; color: #40653c; font-size: .8125rem; margin-top: 5px; }

@@ -39,6 +39,31 @@ reuses a retained disposable lab for targeted checks. Update its policy path if
 installing the normal service moved the authoritative policy to `/etc/aidevops`.
 The release workflow calls the complete Runner workflow before publishing.
 
+## Runner review, 2026-12-13
+
+The [public acceptance run](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49122235333)
+tested [commit 1b146ae](https://github.com/husseinahmad7/AIdevops-tool/commit/1b146ae219cfa4e290638010e34c67e233e5515e).
+Both Python 3.11 and 3.13 passed 132 core tests and built source and wheel
+packages. The disposable Ubuntu VM passed eight Docker cases in 236.23 seconds
+and all four restricted SSH/MCP cases in 42.11 seconds. The timing covers the
+individual test commands. It excludes image and environment setup outside them.
+
+The new Docker case pauses the background worker while HTTP remains available.
+Fresh verification fails, names the paused worker and still reports the HTTP
+checks. After the worker resumes, the case requires fresh successful evidence.
+The test also checks that Docker reports the expected log driver and options.
+
+The CI workflow retains the disposable Docker fixture for a second test step.
+It installs the host runner and enrolls separate, temporary operator and agent
+keys. A dedicated SSH listener binds only to loopback. The tests exercise the
+forced gateway, separate approval and request replay, binary transfer and real
+stdio MCP inspection and verification. The CI bootstrap is for a fresh GitHub
+VM only. Use the enrolled inventory procedure above for a separate test host.
+
+No whole-host reboot, external network path, provider DNS or HTTPS, remote
+backup destination or complete host-loss restore was exercised in this run.
+The [evidence record](review-2026-12-13.json) identifies the tested source.
+
 ## Continuation evidence, 2026-12-02
 
 ### Public repository acceptance

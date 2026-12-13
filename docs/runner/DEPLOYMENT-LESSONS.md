@@ -121,3 +121,50 @@ native deployment support, or MariaDB restoration is claimed by this change.
 Schooms' documented 7,800-second queue stop window also exceeds this adapter's
 600-second drain limit; it requires explicit adapter work rather than copying
 that workload into the current HTTP/worker lifecycle contract unchanged.
+
+## Follow-up review, 2026-12-13
+
+### Catch configuration problems before running a build
+
+[Compose configuration validation](https://docs.docker.com/reference/cli/docker/compose/config/)
+supports a quiet validation mode. AIdevops also needs to understand lifecycle
+roles, secrets and capacity declarations, so its offline `check` command uses
+the same compiler as `package`. See the [local check guide](README.md#check-a-folder-offline).
+The host repeats lifecycle checks on uploaded releases. For example, a disabled
+healthcheck cannot satisfy `service_healthy`, and only an actual job can
+satisfy a completion dependency. Docker documents the
+[dependency conditions](https://docs.docker.com/compose/how-tos/startup-order/)
+and [healthcheck overrides](https://docs.docker.com/reference/compose-file/workload-spec/).
+
+### Keep checking after the first good HTTP response
+
+[Kamal's proxy documentation](https://kamal-deploy.org/docs/configuration/proxy/#healthcheck)
+describes a readiness poll that ends after startup. For a stack with a scheduler
+and workers, HTTP can still serve a correct version while background processing
+has stalled. Docker distinguishes [paused and restarting states](https://docs.docker.com/reference/cli/docker/container/ls/#status)
+from [healthcheck results](https://docs.docker.com/reference/dockerfile/#healthcheck).
+The runner checks both signals, the expected image and generation, and competing
+worker or scheduler instances before cutover and after routed checks during the
+soak period. Failed recovery still requires operator attention.
+
+The fixture refreshes a container-local heartbeat file only after its database
+transaction commits. A Docker healthcheck looks for a heartbeat less than ten
+seconds old. Its retries govern when Docker marks the container unhealthy. In a
+real queue application, tie this signal to useful progress and choose timeouts
+for the workload. The CLI and MCP `verify` observations remain on demand. They
+do not replace monitoring for missed schedules or failures after the soak.
+
+### Avoid duplicate work without reusing stale evidence
+
+On the full-stack example, a command-recording test counts one Podman build
+for the four application roles, plus three image exports total including
+PostgreSQL and ingress. The previous loop invoked four builds and six exports.
+The test changes build arguments and targets to verify that those split the
+builds. These are invocation counts, not a measurement of wall-clock or cost
+savings. A new invocation starts with an empty in-memory cache.
+
+Fresh verification uses two Docker inventory snapshots per successful request,
+one on each side of the HTTP checks. Each supplies both the runtime fingerprint
+and liveness evidence. A change between them returns `unknown`. Inspecting a
+stack takes one snapshot. The client checks host identity once per MCP tool
+call that contacts the host and discards the client after that call.

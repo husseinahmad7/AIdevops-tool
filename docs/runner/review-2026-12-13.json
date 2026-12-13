@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "tested_commit": "1b146ae219cfa4e290638010e34c67e233e5515e",
+  "source_digest_method": "SHA256 of canonical JSON mapping src/aidevops/*.py relative paths to SHA256 file digests",
+  "source_digest": "89b90efaf661e8b1a2e8ad2fd86ac5202d8df32fbfef44586d40b1172221ef36",
+  "runner_workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49122235333",
+  "integration_job": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49122235333/job/151105962535",
+  "context": "Disposable GitHub-hosted Ubuntu 24.04 VM with real Docker, systemd, a local encrypted Restic repository and a loopback-only SSH listener",
+  "passed": {
+    "core_python_3_11": 132,
+    "core_python_3_13": 132,
+    "wheel_and_sdist": true,
+    "real_docker_acceptance": 8,
+    "real_docker_seconds": 236.23,
+    "ssh_mcp_acceptance": 4,
+    "ssh_mcp_seconds": 42.11
+  },
+  "not_exercised": [
+    "Whole-host reboot for this source",
+    "External network reachability, provider DNS, ACME and application TLS",
+    "Off-host backups and recovery after losing a host",
+    "PostgreSQL major and extension matrix",
+    "Cross-architecture execution"
+  ]
+}

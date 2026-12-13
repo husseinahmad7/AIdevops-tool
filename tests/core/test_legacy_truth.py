@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
 
 
 def load_legacy(monkeypatch, folder, filename, settings):
@@ -31,12 +30,18 @@ def test_legacy_pipeline_does_not_fabricate_success(monkeypatch):
     )
     app = FastAPI()
     app.include_router(module.router)
-    client = TestClient(app)
-    assert client.get("/pipelines").status_code == 503
-    assert client.get("/metrics").status_code == 503
-    response = client.post("/pipelines/example/optimize", json={})
-    assert response.status_code == 501
-    assert response.json()["detail"]["optimization_applied"] is False
+
+    async def exercise():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.get("/pipelines")).status_code == 503
+            assert (await client.get("/metrics")).status_code == 503
+            response = await client.post("/pipelines/example/optimize", json={})
+            assert response.status_code == 501
+            assert response.json()["detail"]["optimization_applied"] is False
+
+    asyncio.run(exercise())
 
 
 def test_identity_outage_does_not_accept_unrevoked_claims(monkeypatch):
