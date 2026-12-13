@@ -77,7 +77,6 @@ print("#cloud-config")
 print(json.dumps({
     "ssh_pwauth": False,
     "ssh_authorized_keys": [Path("guest-client.pub").read_text().strip()],
-    "ssh_genkeytypes": [],
     "ssh_keys": {
         "ed25519_private": Path("guest-host").read_text(),
         "ed25519_public": Path("guest-host.pub").read_text().strip(),
@@ -102,7 +101,8 @@ wait_boot() {
       # Exit 2 includes non-fatal warnings. Report them and independently
       # require the boot, pinned SSH identity and provisioning prerequisites.
       [[ $status == 0 || $status == 2 ]] || return "$status"
-      jq -e 'select(.status == "done" and (.errors | length) == 0)
+      jq -e 'select(.status == "done" and (.errors | length) == 0 and
+          ((.recoverable_errors // {} | keys) - ["WARNING"] | length) == 0)
         | {status, extended_status, warning_counts: (.recoverable_errors // {} | map_values(length))}' cloud-status
       if [[ $status == 2 ]]; then
         echo "::warning::cloud-init reported recoverable issues. Checking the guest separately."

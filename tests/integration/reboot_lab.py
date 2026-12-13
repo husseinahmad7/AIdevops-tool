@@ -46,6 +46,13 @@ def start(lab):
     release = lab.variant(MARKER)
     operation = submit(lab, release=release)
     assert until(lab, operation, "verifying")["step"] == 8
+    # The journal enters verification before the file provider has necessarily
+    # reloaded the routes. Require both backends and the public HTTPS contracts.
+    lab.service.runtime.verify_routes(
+        lab.service.store.release(release),
+        "r" + operation[:12],
+        lab.service.policy.value,
+    )
     assert lab.http()["version"] == MARKER
     atomic_write(
         RECEIPT,

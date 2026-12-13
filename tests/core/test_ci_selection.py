@@ -22,6 +22,26 @@ changed_paths = SELECTOR["changed_paths"]
             [],
         ),
         (["src/aidevops/runtime.py"], True, True, []),
+        (
+            [
+                ".github/workflows/recovery-lab.yml",
+                "tests/integration/github_recovery.sh",
+                "tests/integration/provision_guest.sh",
+                "tests/integration/reboot_lab.py",
+            ],
+            True,
+            False,
+            [],
+        ),
+        (
+            [
+                "tests/integration/test_docker_runtime.py",
+                "tests/integration/reboot_lab.py",
+            ],
+            True,
+            True,
+            [],
+        ),
         (["tests/core/test_authority.py"], True, False, []),
         (["api-gateway/app/auth.py"], True, False, ["api-gateway"]),
         (

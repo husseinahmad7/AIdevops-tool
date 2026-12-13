@@ -30,6 +30,15 @@ def select(paths, *, full=False):
             legacy.add(first)
             # Core tests also exercise legacy fail-closed authorization contracts.
             core = True
+        elif path in {
+            ".github/workflows/recovery-lab.yml",
+            "tests/integration/github_recovery.sh",
+            "tests/integration/provision_guest.sh",
+            "tests/integration/reboot_lab.py",
+        }:
+            # These files are exclusive to the manual VM experiment. Changes to
+            # the shared Docker fixture still select the full integration lane.
+            core = True
         elif path.startswith(("src/", "examples/", "tests/integration/")) or path in {
             "pyproject.toml",
             "uv.lock",
