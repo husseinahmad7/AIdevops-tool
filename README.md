@@ -8,7 +8,8 @@ the approval decision even when an AI agent submits the plan.
 [Interactive walkthrough](https://husseinahmad7.github.io/AIdevops-tool/) ·
 [Deployment guide](docs/runner/README.md) ·
 [Agent setup](docs/runner/MCP.md) ·
-[Validation and limits](docs/runner/VALIDATION.md)
+[Validation and limits](docs/runner/VALIDATION.md) ·
+[Separate-server recovery](docs/runner/DISASTER-LAB.md)
 
 ## Try the example without a server
 

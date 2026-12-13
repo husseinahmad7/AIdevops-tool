@@ -100,6 +100,35 @@ The host policy defaults to `"tls": true` for Traefik ACME with the HTTP
 challenge. Configure public DNS, inbound access and the host's own route to
 each service domain. Reserve `"tls": false` for isolated HTTP testing.
 
+For a different [ACME directory](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/tls/certificate-resolvers/acme/),
+set the host's `tls` value before creating ingress. For example, the
+[Let's Encrypt staging service](https://letsencrypt.org/docs/staging-environment/)
+can validate a domain on an isolated test host.
+
+```json
+{
+  "tls": {
+    "directory": "https://acme-staging-v02.api.letsencrypt.org/directory"
+  }
+}
+```
+
+Use an HTTPS URL without credentials, query parameters or fragments.
+Traefik uses [HTTP-01](https://letsencrypt.org/docs/challenge-types/) on
+port 80. Check every published A and AAAA address. DNS-01 is an external
+option with a DNS-capable client and the provided-certificate mode below.
+
+For a private directory, install its TLS trust anchor in the root-owned
+`/var/lib/aidevops/ingress/acme-authority.pem` and put the file's lowercase
+SHA-256 digest in `tls.ca_sha256`. The runner checks the digest and mounts
+the file read-only. Each custom issuer configuration has separate account
+and certificate storage. Changing issuers requires planned ingress maintenance.
+
+Trust for the directory and trust for the issued service certificates are
+separate. The runner's HTTPS checks still require trusted, hostname-matching
+service certificates. Staging certificates will fail normal public trust
+checks. Keep any test roots confined to the disposable test client.
+
 To manage certificates yourself, set `"tls": "provided"` **before creating
 the ingress**. Install one matching, unencrypted PEM key and certificate
 chain covering every routed hostname. Keep them outside the project and

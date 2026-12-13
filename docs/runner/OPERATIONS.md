@@ -181,18 +181,35 @@ rollback starts the retained definition against current data.
 
 ## Host-loss procedure
 
-Recover through a trusted admin channel with independently available Restic/SSH
-credentials. Restore the encrypted runner bundle to a private directory; verify
-its checksums. Install the matching runner, restore policy and immutable secret/
-artifact versions, and use SQLite's consistent backup file rather than copying
-WAL fragments. Re-establish the trusted SSH host identity/inventory deliberately.
-Inspect in-flight operations before enabling mutation timers. Restore the database
-on fresh storage and validate application assertions before exposing traffic.
-The runner-state snapshot precedes the backup's final ledger entry: reconcile old
-admissions, verify and register the chosen repository snapshot in the ledger, and
-reload retained images before creating the new restore plan. This release does
-not provide an automatic host-state importer.
+Keep recovery work on an isolated replacement host until checks pass. The
+[separate-server drill](DISASTER-LAB.md) uses a known, synthetic, single-stack
+backup. Its bootstrap code is a test fixture. Production recovery requires
+operator review and a provider-specific runbook.
 
-This procedure requires an operator-led recovery exercise for the actual hosting
-and backup provider. A successful local restore test is not proof of an off-host
-disaster-recovery exercise or point-in-time recovery.
+1. Fence the old server and its writers. Record the last accepted writes,
+   recovery point and intended traffic switch. Obtain the exact snapshot ID,
+   repository identity, password and provider access independently.
+2. Provision a clean host with the matching runner. Keep ingress private,
+   timers disabled and the worker stopped. Verify the encrypted repository,
+   restore into a private directory, and check the manifest, metadata,
+   database image, roles, extensions and expected application artifacts.
+3. Restore the consistent SQLite backup, referenced artifacts and immutable
+   secret versions. Check SQLite integrity. Establish a new SSH identity,
+   local inventory, root policy and principals. Revoke copied approvals.
+   Review all in-flight operations before starting any worker. Never blindly
+   replay a migration or an uncertain operation.
+4. The SQLite copy predates the backup's final ledger entry. Reconcile that
+   admission using the independent snapshot and repository receipts. Verify
+   and register the exact snapshot, reload the sealed images and review a
+   new restore plan on the replacement host. There is no general-purpose
+   automatic host-state importer.
+5. Apply the separately authorized restore on fresh storage. Check actual
+   data, migration receipts, scheduler count, worker health, both read and
+   write paths and TLS from a second client. Compare against the expected
+   recovery point. Reconcile later writes before reopening traffic.
+6. Confirm old writers remain fenced. Switch DNS or proxy routes, monitor
+   external responses and re-enable backup timers. Remove temporary plaintext
+   workspaces and drill-only access after verification.
+
+A successful exercise with a single PostgreSQL database leaves other writable
+volumes, queued side effects and point-in-time recovery to their own procedures.

@@ -40,6 +40,20 @@ reuses a retained disposable lab for targeted checks. Update its policy path if
 installing the normal service moved the authoritative policy to `/etc/aidevops`.
 The release workflow calls the complete Runner workflow before publishing.
 
+## Separate-server validation, 2026-12-13
+
+The [two-server drill](DISASTER-LAB.md) restored the application on a different
+VM after the source job finished. It covers an encrypted repository transfer,
+data and migration verification, a new write, and fresh ACME certificates
+from a private test CA. Public DNS and the existing Pages certificate were
+checked separately. See the [machine-readable evidence](disaster-2026-12-13.json).
+
+The [runner build](https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49148620450)
+passed 156 core cases on Python 3.11 and 3.13, built the wheel and source
+package, and passed nine Docker and four SSH/MCP cases. The later lab setup fix
+changed only the disposable test script. The older dated entries below record
+the limits at their respective checkpoints.
+
 ## Optional reboot and recovery lab
 
 From the repository's Actions tab, run [Recovery lab](https://github.com/husseinahmad7/AIdevops-tool/actions/workflows/recovery-lab.yml)

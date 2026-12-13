@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "date": "2026-12-13",
+  "source_digest_method": "SHA256 of canonical JSON mapping src/aidevops/*.py relative paths to SHA256 file digests",
+  "source_digest": "df3065c5b44a43f0e66e291ea66a27684b7c16fc9b8c92958cb49f30cff13c3c",
+  "runner": {
+    "commit": "0303b4fa9698d1c3e5f00c23374002af3c688814",
+    "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49148620450",
+    "passed": {
+      "core_python_3_11": 156,
+      "core_python_3_13": 156,
+      "wheel_and_sdist": true,
+      "real_docker": 9,
+      "docker_seconds": 258.44,
+      "ssh_mcp": 4,
+      "ssh_mcp_seconds": 39.18
+    }
+  },
+  "separate_server": {
+    "commit": "9ad9dc0fa4a14a59e43ea844004c8afb476e6ac5",
+    "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49149071543",
+    "source": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49149071543/job/151191520154",
+    "destination": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49149071543/job/151192230193",
+    "context": "Two sequential GitHub-hosted Ubuntu VMs using an encrypted Restic repository and a separately supplied password. Synthetic data only.",
+    "verified": {
+      "vm_uuid_changed": true,
+      "kernel_boot_id_changed": true,
+      "empty_destination_runner_state": true,
+      "archive_bytes": 191836298,
+      "archive_sha256_match": true,
+      "all_packs_read": true,
+      "sqlite_integrity": true,
+      "old_approvals_removed": true,
+      "retained_releases_sealed": 2,
+      "source_rows_at_snapshot": 2,
+      "source_rows_after_later_write": 3,
+      "restored_rows": 2,
+      "ordered_rows_and_migration_count_match": true,
+      "active_schedulers": 1,
+      "rows_after_new_write": 3,
+      "http01_test_issuer": "Pebble 2.10.3",
+      "http01_hostnames": [
+        "web.example.test",
+        "api.example.test"
+      ],
+      "http01_reachability": "Loopback port 80, verified using the private test authority"
+    },
+    "recovery_check_seconds_after_download": 40.2,
+    "source_receipt_age_at_end_seconds": 111,
+    "initial_failure": {
+      "workflow": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49148686044",
+      "stage": "The private test CA did not start before recovery. The release binary needed executable permissions."
+    },
+    "cleanup": {
+      "temporary_github_secret_removed": true,
+      "both_encrypted_test_archives_removed": true
+    }
+  },
+  "public_site": {
+    "workflow_job": "https://github.com/husseinahmad7/AIdevops-tool/actions/runs/49149071543/job/151191520437",
+    "url": "https://husseinahmad7.github.io/AIdevops-tool/",
+    "host": "husseinahmad7.github.io",
+    "observed_issuer": "Let's Encrypt YR2",
+    "observed_expiry_utc": "2027-02-26T23:45:44Z",
+    "local_verified_https_addresses": {
+      "ipv4": 4,
+      "ipv6": 4
+    },
+    "ci_verified_https_addresses": {
+      "ipv4": 4,
+      "ipv6": null
+    },
+    "ci_ipv6": "AAAA records observed, runner had no IPv6 route",
+    "site_html_sha256_at_test": "bc1b51b6c86ba5d77051a60ed0e9cb98574bf8a024a1130a22765e86ec684179"
+  },
+  "public_dns_challenge": {
+    "provider": "LocalCert",
+    "authority": "Pebble 2.10.3 (private)",
+    "client": "Certbot 5.11.0",
+    "validation": "DNS-01",
+    "observed_exact_public_txt": true,
+    "ttl_seconds": 60,
+    "probe": "Loopback TLS 1.3 using the private root",
+    "rejected_wrong_hostname": true,
+    "rejected_without_private_root": true,
+    "first_attempt": "Local resolver returned a cached empty answer. Retried with an independent public resolver.",
+    "cleanup": {
+      "registration_deleted": true,
+      "txt_absent_at_both_authorities": true,
+      "temporary_keys_removed": true
+    }
+  },
+  "unverified": [
+    "Public CA issuance and renewal on a live application domain",
+    "Public inbound reachability of recovered service",
+    "Cross-provider or cross-region isolation",
+    "Production data volume and point-in-time recovery"
+  ]
+}
