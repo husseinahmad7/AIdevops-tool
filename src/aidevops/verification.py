@@ -190,6 +190,10 @@ def probe(
         }
     except OpsError:
         raise
+    except ssl.SSLCertVerificationError as exc:
+        raise OpsError(
+            "http_tls_certificate", "TLS certificate trust or hostname check failed"
+        ) from exc
     except (OSError, ValueError, http.client.HTTPException) as exc:
         raise OpsError(
             "http_unreachable", "HTTP observation could not be completed"

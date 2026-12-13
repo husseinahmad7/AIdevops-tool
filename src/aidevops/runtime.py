@@ -4,6 +4,7 @@ import ipaddress
 import json
 import shutil
 import socket
+import ssl
 import tempfile
 import time
 from pathlib import Path
@@ -20,6 +21,7 @@ SERVICE = "io.aidevops.service"
 GENERATION = "io.aidevops.generation"
 ROLE = "io.aidevops.role"
 OPERATION = "io.aidevops.operation"
+CERT_SOURCE = "io.aidevops.certificate-source"
 LOG_OPTIONS = {
     "max-size": "10m",
     "max-file": "5",
@@ -315,8 +317,11 @@ class Docker:
                 "memory_capacity",
                 "Insufficient temporary capacity for the HTTP group",
             )
+        if policy.tls == "provided":
+            self.check_provided_certificate()
         ingress = self.inspect("container", "aidevops-ingress")
         if ingress:
+            self.check_certificate_source(ingress, policy)
             require(
                 ingress["Config"].get("Labels", {}).get(OWNER) == "aidevops",
                 "ownership",
@@ -820,16 +825,58 @@ class Docker:
                     ),
                 )
 
+    def check_provided_certificate(self):
+        directory = self.root / "ingress" / "provided"
+        chain, key = directory / "fullchain.pem", directory / "privkey.pem"
+        require(
+            directory.is_dir()
+            and not directory.is_symlink()
+            and directory.stat().st_uid == 0
+            and directory.stat().st_mode & 0o077 == 0
+            and all(
+                p.is_file()
+                and not p.is_symlink()
+                and p.stat().st_uid == 0
+                and p.stat().st_mode & 0o022 == 0
+                for p in (chain, key)
+            )
+            and key.stat().st_mode & 0o077 == 0,
+            "tls_files",
+            "Provide a root-owned certificate chain and private key in the private ingress directory",
+        )
+        try:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(
+                chain, key, password=lambda: ""
+            )
+        except (OSError, ValueError) as exc:
+            raise OpsError(
+                "tls_files", "Unable to load the provided certificate and matching key"
+            ) from exc
+
+    @staticmethod
+    def check_certificate_source(ingress, policy):
+        labels = ingress["Config"].get("Labels") or {}
+        require(
+            labels.get(CERT_SOURCE, "acme")
+            == ("provided" if policy.tls == "provided" else "acme"),
+            "ingress_upgrade",
+            "Changing the ingress certificate source requires separate host maintenance",
+        )
+
     def ensure_ingress(self, release, policy):
+        provided = policy.tls == "provided"
+        if provided:
+            self.check_provided_certificate()
         existing = self.inspect("container", "aidevops-ingress")
         if existing:
+            self.check_certificate_source(existing, policy)
             if not existing["State"].get("Running"):
                 self.commands.run(["docker", "start", "aidevops-ingress"])
             return
         self.routes_path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
         if not self.routes_path.exists():
             atomic_write(self.routes_path, canonical(self.routes()), mode=0o644)
-        certs = self.root / "ingress" / "certs"
+        certs = self.root / "ingress" / ("provided" if provided else "certs")
         certs.mkdir(exist_ok=True, mode=0o700)
         bind = "127.0.0.1:" if policy.local_only else ""
         args = [
@@ -844,6 +891,8 @@ class Docker:
             "unless-stopped",
             "--label",
             f"{OWNER}=aidevops",
+            "--label",
+            f"{CERT_SOURCE}={'provided' if provided else 'acme'}",
             "--publish",
             f"{bind}{policy.http_port}:80",
             "--publish",
@@ -853,7 +902,7 @@ class Docker:
             "--mount",
             f"type=bind,src={self.routes_path.parent},dst=/dynamic,readonly",
             "--mount",
-            f"type=bind,src={certs},dst=/certs",
+            f"type=bind,src={certs},dst=/certs" + (",readonly" if provided else ""),
             "--log-driver",
             "local",
             "--log-opt",
@@ -867,9 +916,14 @@ class Docker:
             "--providers.file.watch=true",
             "--api.insecure=true",
             "--ping=true",
-            "--certificatesresolvers.acme.acme.storage=/certs/acme.json",
-            "--certificatesresolvers.acme.acme.httpchallenge.entrypoint=web",
         ]
+        if not provided:
+            args.extend(
+                [
+                    "--certificatesresolvers.acme.acme.storage=/certs/acme.json",
+                    "--certificatesresolvers.acme.acme.httpchallenge.entrypoint=web",
+                ]
+            )
         self.commands.run(args)
 
     def connect_ingress(self, release, generation):
@@ -946,6 +1000,15 @@ class Docker:
 
     def publish(self, release, generation, policy):
         routes = self.routes()
+        if policy.tls == "provided":
+            routes["tls"] = {
+                "certificates": [
+                    {
+                        "certFile": "/certs/fullchain.pem",
+                        "keyFile": "/certs/privkey.pem",
+                    }
+                ]
+            }
         for values in routes["http"].values():
             for key in list(values):
                 if key.startswith(release.spec.stack + "--"):
@@ -962,7 +1025,9 @@ class Docker:
                 "middlewares": [key],
             }
             if policy.tls:
-                router["tls"] = {"certResolver": "acme"}
+                router["tls"] = (
+                    {} if policy.tls == "provided" else {"certResolver": "acme"}
+                )
             routes["http"]["routers"][key] = router
             routes["http"]["services"][key] = {
                 "loadBalancer": {
@@ -1047,7 +1112,7 @@ class Docker:
                             policy.https_port if policy.tls else policy.http_port,
                             service.domain,
                             check,
-                            tls=policy.tls,
+                            tls=bool(policy.tls),
                             generation=generation,
                             readiness=readiness,
                             deadline=deadline,

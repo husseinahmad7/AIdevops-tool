@@ -7,6 +7,7 @@ from .artifacts import Store, package
 from .checks import check_project as inspect_project
 from .client import target_client, upload
 from .errors import OpsError, require
+from .models import DATA_ACTIONS, Action
 
 
 def create_server(targets: Path, store_path: Path, project_roots=(), *, check_roots=()):
@@ -53,15 +54,14 @@ def create_server(targets: Path, store_path: Path, project_roots=(), *, check_ro
     def plan_operation(
         target: str,
         release: str,
-        action: Literal[
-            "deploy", "rollback", "maintenance", "backup", "restore"
-        ] = "deploy",
+        action: Action = "deploy",
         snapshot: str | None = None,
     ) -> dict:
-        """Upload an already sealed local release and ask the host for a canonical plan. Never authorizes execution."""
+        """Request a host plan. Database actions use the deployed release. Rehearse validates in isolation. Restore replaces live storage. No approval."""
         try:
             remote = client(target)
-            upload(remote, Store(store_path), release)
+            if action not in DATA_ACTIONS:
+                upload(remote, Store(store_path), release)
             return remote.call(
                 "plan", {"action": action, "release": release, "snapshot": snapshot}
             )

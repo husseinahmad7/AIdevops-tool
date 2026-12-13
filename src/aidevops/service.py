@@ -5,15 +5,16 @@ import shutil
 import time
 import uuid
 from pathlib import Path
+from typing import get_args
 
 from .artifacts import Store
 from .errors import require
 from .executor import Executor, host_lock
-from .models import Release, Request
+from .models import Action, Release, Request
 from .planner import Planner, validate_release
 from .policy import Policy, Secrets
 from .recovery import PostgresRecovery
-from .runtime import Docker, GENERATION, ROLE, SERVICE
+from .runtime import GENERATION, ROLE, SERVICE, Docker
 from .state import State
 from .util import (
     atomic_write,
@@ -143,8 +144,7 @@ class HostService:
         if method == "plan":
             self._budget()
             require(
-                p.get("action", "deploy")
-                in {"deploy", "rollback", "maintenance", "backup", "restore"},
+                p.get("action", "deploy") in get_args(Action),
                 "action",
                 "Unsupported plan action",
             )

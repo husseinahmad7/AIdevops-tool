@@ -66,8 +66,12 @@ class Lab:
         return self.service.store.seal(Release.model_validate(value))
 
     def http(self, path="/health"):
+        if self.service.policy.value.tls:
+            url = f"https://web.example.test:{self.service.policy.value.https_port}"
+        else:
+            url = f"http://127.0.0.1:{self.http_port}"
         request = urllib.request.Request(
-            f"http://127.0.0.1:{self.http_port}{path}",
+            url + path,
             headers={"Host": "web.example.test"},
         )
         with urllib.request.urlopen(request, timeout=4) as response:
@@ -112,6 +116,12 @@ def lab(tmp_path_factory):
     state = Path(os.environ.get("AIDEVOPS_TEST_HOST_ROOT", root / "host"))
     assert not state.exists(), "Integration host state must start empty"
     state.mkdir(mode=0o700)
+    certs = os.environ.get("AIDEVOPS_TEST_CERTS")
+    if certs:
+        directory = state / "ingress" / "provided"
+        directory.mkdir(mode=0o700, parents=True)
+        for filename in ("privkey.pem", "fullchain.pem"):
+            atomic_write(directory / filename, (Path(certs) / filename).read_bytes())
     http_port = int(os.environ.get("AIDEVOPS_TEST_HTTP_PORT", "28088"))
     policy = HostPolicy(
         host_id="aidevops-test-" + uuid.uuid4().hex,
@@ -123,7 +133,7 @@ def lab(tmp_path_factory):
                 "stacks": ["demo"],
             },
         },
-        tls=False,
+        tls="provided" if certs else False,
         http_port=http_port,
         https_port=http_port + 1,
         admin_port=http_port + 2,
@@ -377,12 +387,19 @@ def test_old_scheduler_stays_fenced_after_docker_restart(lab):
     assert len(schedulers) == 1 and schedulers[0]["State"]["Running"]
 
 
-def test_postgres_backup_isolated_restore_and_cutover(lab):
+@pytest.fixture
+def postgres_snapshot(lab):
     root = lab.service.root.parent
-    password = secrets.token_hex(24)
-    password_file = root / "external-restic-password"
-    atomic_write(password_file, password.encode())
-    repository = root / ("repository-" + uuid.uuid4().hex)
+    external = os.environ.get("AIDEVOPS_TEST_SFTP") == "1"
+    if external:
+        password_file = Path("/root/lab-restic-password")
+        password = password_file.read_text().strip()
+        repository = "sftp:ad-backup:/repo/" + uuid.uuid4().hex
+    else:
+        password = secrets.token_hex(24)
+        password_file = root / ("external-restic-password-" + uuid.uuid4().hex)
+        atomic_write(password_file, password.encode())
+        repository = str(root / ("repository-" + uuid.uuid4().hex))
     lab.service.runtime.commands.run(
         ["restic", "--repo", repository, "--password-file", password_file, "init"],
         env=private_environment(),
@@ -390,8 +407,8 @@ def test_postgres_backup_isolated_restore_and_cutover(lab):
     ref = lab.service.secrets.put("restic", password, stack="demo")
     policy = json.loads(lab.service.policy_path.read_text())
     policy["backup"] = {
-        "repository": str(repository),
-        "off_host": False,
+        "repository": repository,
+        "off_host": external,
         "recovery_material_external": True,
         "password_ref": ref,
     }
@@ -412,13 +429,42 @@ def test_postgres_backup_isolated_restore_and_cutover(lab):
     assert len(snapshots) == 1 and not snapshots[0]["verified"]
     lab.http("/write")
     assert lab.http("/read")["count"] == before + 1
-    result = lab.execute(release, action="restore", snapshot=snapshots[0]["snapshot"])
+    return release, snapshots[0], before
+
+
+def test_rehearsal_leaves_live_storage_and_writes_intact(lab, postgres_snapshot):
+    release, snapshot, before = postgres_snapshot
+    runtime = lab.service.runtime
+    stack = lab.service.state.stack("demo")
+    active = runtime.inspect("container", "ad-demo-stable-db")
+    result = lab.execute(release, action="rehearse", snapshot=snapshot["snapshot"])
+    assert result["status"] == "succeeded", result
+    assert lab.service.state.stack("demo") == stack
+    assert runtime.inspect("container", "ad-demo-stable-db")["Id"] == active["Id"]
+    assert lab.http("/read")["count"] == before + 1
+    assert lab.call("verify", {"stack": "demo"})["success"]
+    row = next(
+        b
+        for b in lab.service.state.backups("demo")
+        if b["snapshot"] == snapshot["snapshot"]
+    )
+    assert row["verified"] and row["verification_action"] == "rehearse"
+    assert row["operation"] == snapshot["operation"]
+    assert row["verification_operation"] == result["id"]
+    assert runtime.inspect("container", "ad-restore-" + result["id"][:12]) is None
+    assert runtime.inspect("volume", "ad-restore-data-" + result["id"][:12]) is None
+    assert not (lab.service.root / "recovery" / result["id"] / "download").exists()
+
+
+def test_postgres_backup_isolated_restore_and_cutover(lab, postgres_snapshot):
+    release, snapshot, before = postgres_snapshot
+    result = lab.execute(release, action="restore", snapshot=snapshot["snapshot"])
     assert result["status"] == "succeeded", result
     assert lab.http("/read")["count"] == before
     assert next(
         row
         for row in lab.call("backups", {"stack": "demo"})["backups"]
-        if row["snapshot"] == snapshots[0]["snapshot"]
+        if row["snapshot"] == snapshot["snapshot"]
     )["verified"]
     assert lab.service.state.stack("demo")["definition"]["volume_overrides"]
     assert not (lab.service.root / "recovery" / result["id"] / "download").exists()

@@ -1,15 +1,17 @@
 import json
+import re
+from typing import get_args
 
 from .compose import (
-    SERVICE_KEYS,
     SECRET_REF,
+    SERVICE_KEYS,
     dependency_order,
     secret_refs,
     stable_fingerprints,
     validate_lifecycle,
 )
 from .errors import require
-from .models import Plan
+from .models import DATA_ACTIONS, SNAPSHOT_ACTIONS, Action, Plan
 from .util import canonical, digest, memory_bytes, safe_name
 
 
@@ -235,7 +237,7 @@ class Planner:
             "secret_purpose",
             "Backup credentials cannot be mounted into application services",
         )
-        return [*refs, *host_refs] if action in {"backup", "restore"} else refs
+        return [*refs, *host_refs] if action in DATA_ACTIONS else refs
 
     def create(self, principal, action, release_hash, snapshot=None):
         release = self.store.release(release_hash)
@@ -273,9 +275,18 @@ class Planner:
                 "Rollback cannot rerun migration jobs; historical success receipts are required",
             )
         require(
-            action in {"deploy", "rollback", "maintenance", "backup", "restore"},
+            action in get_args(Action),
             "action",
             "Unsupported action",
+        )
+        require(
+            (
+                (isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot))
+                if action in SNAPSHOT_ACTIONS
+                else snapshot is None
+            ),
+            "snapshot",
+            "Only rehearsal and restore require a full snapshot ID",
         )
         if previous:
             current = self.store.release(previous["release"])
@@ -303,7 +314,7 @@ class Planner:
                     "compatibility",
                     "Mixed HTTP, data and queue compatibility must be declared before blue/green",
                 )
-        if action in {"backup", "restore"}:
+        if action in DATA_ACTIONS:
             require(
                 previous is not None
                 and previous["release"] == release_hash
@@ -333,21 +344,21 @@ class Planner:
                     "off_host",
                     "Production recovery requires a declared off-host S3/SFTP repository",
                 )
-            if action == "restore":
+            if action in SNAPSHOT_ACTIONS:
+                row = next(
+                    (b for b in self.state.backups(stack) if b["snapshot"] == snapshot),
+                    None,
+                )
                 require(
-                    snapshot is not None
-                    and any(
-                        b["snapshot"] == snapshot for b in self.state.backups(stack)
-                    ),
+                    row is not None,
                     "snapshot",
                     "Snapshot must belong to this stack's backup ledger",
                 )
-                metadata = json.loads(
-                    next(
-                        row["metadata"]
-                        for row in self.state.backups(stack)
-                        if row["snapshot"] == snapshot
-                    )
+                metadata = json.loads(row["metadata"])
+                require(
+                    bool(release.spec.database.assertions),
+                    "assertion",
+                    "Configure at least one database assertion before validating a snapshot",
                 )
                 require(
                     metadata.get("repository_digest")
@@ -402,6 +413,12 @@ class Planner:
                 "upload encrypted backup",
                 "record verified repository snapshot",
             ],
+            "rehearse": [
+                "download and verify the selected snapshot",
+                "restore PostgreSQL into isolated temporary storage without networking",
+                "validate the database assertions, major version, locale and extensions",
+                "remove only the rehearsal resources and record verification",
+            ],
             "restore": [
                 "download and verify selected backup",
                 "restore into isolated fresh storage",
@@ -441,20 +458,15 @@ class Planner:
                     {"service": name, "before": before, "after": after}
                 )
         recovery_details = {}
-        if action in {"backup", "restore"}:
+        if action in DATA_ACTIONS:
             recovery_details = {
+                "live_storage_cutover": action == "restore",
                 "database": release.spec.database.model_dump(mode="json"),
                 "coverage": "one configured PostgreSQL database plus roles and runner material; other application data requires its own procedure",
                 "off_host": self.policy.value.backup.off_host,
             }
-            if snapshot:
-                recovery_details["snapshot_metadata"] = json.loads(
-                    next(
-                        b["metadata"]
-                        for b in self.state.backups(stack)
-                        if b["snapshot"] == snapshot
-                    )
-                )
+            if action in SNAPSHOT_ACTIONS:
+                recovery_details["snapshot_metadata"] = metadata
         plan = Plan(
             host_id=self.policy.value.host_id,
             stack=stack,
@@ -473,7 +485,11 @@ class Planner:
             downtime=(
                 "explicit maintenance interruption"
                 if action in {"maintenance", "restore"}
-                else "worker handover; HTTP requires the declared compatibility contract"
+                else (
+                    "no planned interruption to live services"
+                    if action in {"backup", "rehearse"}
+                    else "worker handover; HTTP requires the declared compatibility contract"
+                )
             ),
             permitted_recovery=(
                 ["restore owned application routes and compatible worker definitions"]

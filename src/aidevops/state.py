@@ -40,6 +40,9 @@ class State:
                 CREATE TABLE IF NOT EXISTS backups (
                     snapshot TEXT PRIMARY KEY, stack TEXT NOT NULL, operation TEXT NOT NULL,
                     metadata TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS backup_verifications (
+                    snapshot TEXT PRIMARY KEY REFERENCES backups(snapshot) ON DELETE CASCADE,
+                    operation TEXT NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS stable_contracts (name TEXT PRIMARY KEY, definition TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS release_refs (release TEXT PRIMARY KEY, at REAL NOT NULL);
             """
@@ -291,12 +294,61 @@ class State:
                 ),
             )
 
+    def mark_verified(self, plan, operation):
+        # Keep the original backup operation and metadata. Verification is a
+        # separate receipt and does not imply that the live database was switched.
+        with self.connection(transaction=True) as db:
+            if db.execute(
+                "SELECT 1 FROM backup_verifications WHERE snapshot=? AND operation=?",
+                (plan.snapshot, operation),
+            ).fetchone():
+                return
+            if plan.action == "rehearse":
+                require(
+                    not db.execute(
+                        "SELECT cancel FROM operations WHERE id=?", (operation,)
+                    ).fetchone()["cancel"],
+                    "cancelled",
+                    "Rehearsal cancelled before recording verification",
+                )
+            row = db.execute(
+                "SELECT metadata FROM backups WHERE snapshot=? AND stack=?",
+                (plan.snapshot, plan.stack),
+            ).fetchone()
+            require(
+                row is not None
+                and json.loads(row["metadata"])
+                == plan.recovery_details["snapshot_metadata"],
+                "backup_identity",
+                "Snapshot ledger changed since planning",
+            )
+            db.execute(
+                "UPDATE backups SET verified=1 WHERE snapshot=?", (plan.snapshot,)
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO backup_verifications VALUES(?,?,?,?)",
+                (plan.snapshot, operation, plan.action, utcnow()),
+            )
+            self._event(
+                db,
+                operation,
+                "isolated_restore_verified",
+                {
+                    "snapshot": plan.snapshot,
+                    "action": plan.action,
+                },
+            )
+
     def backups(self, stack):
         with self.connection() as db:
             return [
                 dict(r)
                 for r in db.execute(
-                    "SELECT * FROM backups WHERE stack=?", (stack,)
+                    """SELECT b.*, v.operation AS verification_operation,
+                        v.action AS verification_action, v.at AS verified_at
+                        FROM backups b LEFT JOIN backup_verifications v
+                        ON b.snapshot=v.snapshot WHERE b.stack=?""",
+                    (stack,),
                 ).fetchall()
             ]
 

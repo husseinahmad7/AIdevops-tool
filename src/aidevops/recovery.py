@@ -4,7 +4,6 @@ import json
 import re
 import secrets as random_secrets
 import shutil
-from pathlib import Path
 
 from .errors import OpsError, require
 from .process import private_environment
@@ -102,7 +101,19 @@ class PostgresRecovery:
         container = self.runtime.prefix(plan.stack, "stable") + "-" + database.service
         if plan.action == "backup":
             self.backup(operation, plan, release, directory, container)
+        elif plan.action == "rehearse":
+            try:
+                require(
+                    not self.state.operation(operation)["cancel"],
+                    "cancelled",
+                    "Rehearsal cancelled before snapshot validation",
+                )
+                self.validate_snapshot(operation, plan, release, directory)
+            finally:
+                self.cleanup_rehearsal(operation, plan.stack, directory)
+            self.state.mark_verified(plan, operation)
         else:
+            require(plan.action == "restore", "action", "Unsupported recovery action")
             self.restore(operation, plan, release, directory, container)
 
     def metadata(self, release, container):
@@ -349,7 +360,48 @@ class PostgresRecovery:
             operation, "backup_retention", {"forgotten": sorted(candidates)}
         )
 
-    def restore(self, operation, plan, release, directory, original):
+    @staticmethod
+    def scratch_names(operation):
+        return "ad-restore-" + operation[:12], "ad-restore-data-" + operation[:12]
+
+    def discard_isolated(self, operation, stack):
+        isolated, volume = self.scratch_names(operation)
+        label_keys = {
+            "io.aidevops.owner": "aidevops",
+            "io.aidevops.stack": stack,
+            "io.aidevops.operation": operation,
+        }
+        for kind, name in (("container", isolated), ("volume", volume)):
+            existing = self.runtime.inspect(kind, name)
+            if existing is None:
+                continue
+            settings = existing.get("Config", {}) if kind == "container" else existing
+            labels = settings.get("Labels") or {}
+            require(
+                all(labels.get(k) == v for k, v in label_keys.items()),
+                "ownership",
+                "Refusing to remove a resource outside this isolated restore",
+            )
+            if kind == "container":
+                self.runtime.fence(isolated, 30)
+            else:
+                self.commands.run(["docker", "volume", "rm", volume])
+
+    def cleanup_rehearsal(self, operation, stack, directory):
+        try:
+            try:
+                self.discard_isolated(operation, stack)
+            finally:
+                (directory / "restore.env").unlink(missing_ok=True)
+                if (directory / "download").exists():
+                    shutil.rmtree(directory / "download")
+        except (OpsError, OSError) as exc:
+            raise OpsError(
+                "rehearsal_cleanup",
+                "Inspect isolated restore resources before retrying",
+            ) from exc
+
+    def validate_snapshot(self, operation, plan, release, directory):
         from .util import file_hash
 
         require(
@@ -358,12 +410,19 @@ class PostgresRecovery:
             "snapshot",
             "Restore requires a full snapshot identity",
         )
-        selected = json.loads(
-            next(
-                row["metadata"]
-                for row in self.state.backups(plan.stack)
-                if row["snapshot"] == plan.snapshot
-            )
+        row = next(
+            (
+                b
+                for b in self.state.backups(plan.stack)
+                if b["snapshot"] == plan.snapshot
+            ),
+            None,
+        )
+        selected = plan.recovery_details.get("snapshot_metadata")
+        require(
+            row is not None and selected and selected == json.loads(row["metadata"]),
+            "backup_identity",
+            "Selected snapshot metadata differs from the reviewed plan",
         )
         repository_id = json.loads(self.restic(["cat", "config"], directory)).get("id")
         require(
@@ -375,9 +434,24 @@ class PostgresRecovery:
         )
         op = self.state.operation(operation)
         context = op["context"]
-        if not context.get("restore_payload"):
+        if not context.get("restored"):
+            remote = json.loads(self.restic(["snapshots", plan.snapshot], directory))
+            require(
+                len(remote) == 1
+                and remote[0].get("id") == plan.snapshot
+                and {
+                    "aidevops",
+                    "stack:" + plan.stack,
+                    "operation:" + selected["operation"],
+                }
+                <= set(remote[0].get("tags") or []),
+                "backup_identity",
+                "Snapshot identity or ownership changed",
+            )
             destination = directory / "download"
             destination.mkdir(exist_ok=True, mode=0o700)
+            # On a retry, download again instead of trusting plaintext left by a
+            # previous process. Restic verifies the selected snapshot's data.
             self.restic(
                 ["restore", plan.snapshot, "--target", str(destination), "--verify"],
                 directory,
@@ -387,34 +461,45 @@ class PostgresRecovery:
                 len(candidates) == 1, "backup_manifest", "Backup payload is ambiguous"
             )
             payload = candidates[0].parent
+            require(
+                not any(p.is_symlink() for p in destination.rglob("*")),
+                "backup_integrity",
+                "Unexpected link in backup",
+            )
             hashes = json.loads((payload / "checksums.json").read_text())
-            for name, checksum in hashes.items():
-                from .util import project_path
-
-                path = project_path(payload, name)
-                require(
-                    path.is_file()
-                    and not path.is_symlink()
-                    and file_hash(path) == checksum,
-                    "backup_integrity",
-                    "Backup file failed checksum verification",
-                )
+            files = {
+                str(p.relative_to(payload)) for p in payload.rglob("*") if p.is_file()
+            } - {"checksums.json"}
+            require(
+                isinstance(hashes, dict)
+                and set(hashes) == files
+                and {
+                    "metadata.json",
+                    "database.dump",
+                    "globals.sql",
+                    "state.sqlite",
+                    "host-policy.json",
+                }
+                <= files
+                and all(
+                    file_hash(payload / key) == value for key, value in hashes.items()
+                ),
+                "backup_integrity",
+                "Backup files or checksums differ from the manifest",
+            )
             metadata = json.loads((payload / "metadata.json").read_text())
             require(
-                metadata["stack"] == plan.stack
+                metadata == selected
+                and metadata["stack"] == plan.stack
                 and metadata["database"] == release.spec.database.name
                 and metadata["image"]
                 == release.images[release.spec.database.service].image_id,
                 "backup_identity",
-                "Backup stack/database/image does not match this maintenance plan",
+                "Backup identity does not match the planned snapshot and database",
             )
-            context["restore_payload"] = str(payload)
             context["restore_metadata"] = metadata
-            self.state.update(operation, context=context)
-        payload = Path(context["restore_payload"])
         database = release.spec.database
-        isolated = "ad-restore-" + operation[:12]
-        volume = "ad-restore-data-" + operation[:12]
+        isolated, volume = self.scratch_names(operation)
         source = release.compose["services"][database.service]
         mounts = [
             v for v in source["volumes"] if v["type"] == "volume" and not v["read_only"]
@@ -426,24 +511,7 @@ class PostgresRecovery:
         )
         logical = mounts[0]["source"]
         if not context.get("restored"):
-            existing = self.runtime.inspect("container", isolated)
-            if existing:
-                require(
-                    existing["Config"].get("Labels", {}).get("io.aidevops.operation")
-                    == operation,
-                    "ownership",
-                    "Restore container ownership mismatch",
-                )
-                self.runtime.fence(isolated, 30)
-            existing_volume = self.runtime.inspect("volume", volume)
-            if existing_volume:
-                require(
-                    existing_volume.get("Labels", {}).get("io.aidevops.operation")
-                    == operation,
-                    "ownership",
-                    "Restore volume ownership mismatch",
-                )
-                self.commands.run(["docker", "volume", "rm", volume])
+            self.discard_isolated(operation, plan.stack)
             self.commands.run(
                 [
                     "docker",
@@ -486,8 +554,10 @@ class PostgresRecovery:
                 f"type=volume,src={volume},dst={mounts[0]['target']}",
                 self.runtime.local_image_id(release.images[database.service].image_id),
             ]
-            self.commands.run(args)
-            env_file.unlink(missing_ok=True)
+            try:
+                self.commands.run(args)
+            finally:
+                env_file.unlink(missing_ok=True)
             for attempt in range(60):
                 try:
                     self.query(isolated, bootstrap, bootstrap, "SELECT 1;")
@@ -561,7 +631,8 @@ class PostgresRecovery:
                 )
             observed = self.metadata(release, isolated)
             require(
-                observed["locale"] == context["restore_metadata"]["locale"]
+                observed["major"] == context["restore_metadata"]["major"]
+                and observed["locale"] == context["restore_metadata"]["locale"]
                 and observed["extensions"] == context["restore_metadata"]["extensions"],
                 "restore_validation",
                 "Restored database metadata differs from backup",
@@ -569,16 +640,15 @@ class PostgresRecovery:
             context["restored"] = True
             context["restore_volume"] = volume
             self.state.update(operation, context=context)
-            self.state.backup_record(
-                plan.snapshot,
-                plan.stack,
-                operation,
-                context["restore_metadata"],
-                verified=True,
-            )
-            self.state.event(
-                operation, "isolated_restore_verified", {"snapshot": plan.snapshot}
-            )
+        return context, logical
+
+    def restore(self, operation, plan, release, directory, original):
+        require(
+            plan.action == "restore", "action", "Live cutover requires a restore plan"
+        )
+        context, logical = self.validate_snapshot(operation, plan, release, directory)
+        self.state.mark_verified(plan, operation)
+        isolated, volume = self.scratch_names(operation)
         # Writers are quiesced only after isolated validation, preserving the original volume.
         self.runtime.satisfied_jobs = set(
             context["restore_metadata"].get("completed_jobs", [])

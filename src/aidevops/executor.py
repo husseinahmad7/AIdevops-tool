@@ -4,6 +4,7 @@ import time
 
 from .compose import stable_fingerprints
 from .errors import OpsError, require
+from .models import DATA_ACTIONS
 from .util import atomic_write, canonical
 
 
@@ -54,7 +55,7 @@ class Executor:
                     "stale_policy",
                     "Root policy changed after admission",
                 )
-                if plan.action in {"backup", "restore"}:
+                if plan.action in DATA_ACTIONS:
                     require(
                         self.recovery is not None,
                         "recovery_adapter",
@@ -74,6 +75,7 @@ class Executor:
                 # Data operations and ambiguous jobs are not automatically rewound/replayed.
                 if (
                     plan.action == "restore"
+                    or exc.code == "rehearsal_cleanup"
                     or exc.code.startswith("job_")
                     or exc.code == "stale_policy"
                 ):
@@ -86,14 +88,16 @@ class Executor:
                     )
                     self.state.event(operation, "needs_attention", {"code": exc.code})
                     return
-                if plan.action == "backup":
+                if plan.action in {"backup", "rehearse"}:
+                    outcome = "cancelled" if exc.code == "cancelled" else "failed"
                     self.state.update(
                         operation,
-                        status="failed",
-                        action_outcome="failed",
+                        status=outcome,
+                        action_outcome=outcome,
                         recovery_outcome="not_needed",
                         reason=exc.code,
                     )
+                    self.state.event(operation, outcome, {"code": exc.code})
                     return
                 try:
                     self._recover(operation, release)

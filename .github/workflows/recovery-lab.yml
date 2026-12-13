@@ -1,0 +1,25 @@
+name: Recovery lab
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require virtualization and install guest tools
+        run: |
+          test -c /dev/kvm || { echo "::error::Runner has no KVM support"; exit 1; }
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends acl cloud-image-utils genisoimage \
+            qemu-system-x86 qemu-utils ubuntu-keyring restic openssh-server
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Reboot a disposable Ubuntu guest during HTTPS soak and rehearse from SFTP
+        env:
+          AIDEVOPS_DISPOSABLE_HOST: '1'
+        run: bash tests/integration/github_recovery.sh

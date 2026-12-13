@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import get_args
 
 import yaml
 from pydantic import ValidationError
@@ -11,7 +12,7 @@ from .checks import check_project
 from .client import target_client, upload, wait
 from .compose import find_compose, load_yaml
 from .errors import OpsError, require
-from .models import StackSpec
+from .models import DATA_ACTIONS, SNAPSHOT_ACTIONS, Action, StackSpec
 from .util import atomic_write, safe_name
 
 
@@ -97,7 +98,7 @@ def parser():
     plan.add_argument("--release", required=True)
     plan.add_argument(
         "--action",
-        choices=["deploy", "rollback", "maintenance", "backup", "restore"],
+        choices=get_args(Action),
         default="deploy",
     )
     plan.add_argument("--snapshot")
@@ -122,6 +123,7 @@ def parser():
         "logs",
         "backups",
         "backup",
+        "rehearse",
         "restore",
         "rollback",
     ):
@@ -134,7 +136,7 @@ def parser():
             child.add_argument("--tail", type=int, default=100)
         if command == "rollback":
             child.add_argument("--release", required=True)
-        if command == "restore":
+        if command in SNAPSHOT_ACTIONS:
             child.add_argument("--snapshot", required=True)
     secret = sub.add_parser("secret-put")
     secret.add_argument("name")
@@ -174,7 +176,8 @@ def execute(args):
         )
         return result if args.no_wait else wait(client, result["id"])
     if args.command == "plan":
-        upload(client, Store(args.store), args.release)
+        if args.action not in DATA_ACTIONS:
+            upload(client, Store(args.store), args.release)
         return client.call(
             "plan",
             {"action": args.action, "release": args.release, "snapshot": args.snapshot},
@@ -209,7 +212,7 @@ def execute(args):
         return client.call(
             "secret_put", {"stack": args.stack, "name": args.name, "value": value}
         )
-    if args.command in {"backup", "restore", "rollback"}:
+    if args.command in DATA_ACTIONS | {"rollback"}:
         current = client.call("inspect", {"stack": args.stack})["stack"]
         require(current is not None, "stack_missing", "Stack is not deployed")
         release = args.release if args.command == "rollback" else current["release"]

@@ -211,7 +211,7 @@ class HostPolicy(Model):
     # The runner owns these bindings; callers cannot substitute endpoints.
     http_port: int = Field(default=80, ge=1, le=65535)
     https_port: int = Field(default=443, ge=1, le=65535)
-    tls: bool = True
+    tls: bool | Literal["provided"] = True
     local_only: bool = False
     admin_port: int = Field(default=18080, ge=1024, le=65535)
     max_artifact_bytes: int = Field(default=20 * 1024**3, ge=1024**2)
@@ -228,12 +228,17 @@ class Request(Model):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+Action = Literal["deploy", "rollback", "maintenance", "backup", "rehearse", "restore"]
+DATA_ACTIONS = {"backup", "rehearse", "restore"}
+SNAPSHOT_ACTIONS = {"rehearse", "restore"}
+
+
 class Plan(Model):
     version: Literal[1] = 1
     host_id: str
     stack: str
     environment: str
-    action: Literal["deploy", "rollback", "maintenance", "backup", "restore"]
+    action: Action
     release: str
     previous_release: str | None
     expected_generation: int
