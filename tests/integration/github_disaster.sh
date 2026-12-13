@@ -30,19 +30,25 @@ curl -fsSL --retry 3 -o pebble.tar.gz \
   https://github.com/letsencrypt/pebble/releases/download/v2.10.3/pebble-linux-amd64.tar.gz
 echo "7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2  pebble.tar.gz" | sha256sum -c -
 tar -xzf pebble.tar.gz --strip-components=3 pebble-linux-amd64/linux/amd64/pebble
+chmod 700 pebble
 # Traefik reaches the ACME directory via docker0. Only the host may use the CA's
 # management port. HTTP-01 validation uses the actual published ingress on port 80.
 gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
 [[ $gateway =~ ^[0-9.]+$ ]]
 printf '127.0.0.1 web.example.test api.example.test\n' | sudo tee -a /etc/hosts >/dev/null
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-  -keyout directory.key -out directory.pem -days 2 -subj /CN=fixture-directory \
-  -addext "subjectAltName=IP:$gateway,IP:127.0.0.1" -addext 'basicConstraints=critical,CA:TRUE'
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+  -subj /CN=fixture-directory-ca -keyout ca.key -out directory.pem \
+  -addext 'subjectKeyIdentifier=hash' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -subj /CN=fixture-directory -keyout directory.key -out request.csr
+printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid:always\nsubjectKeyIdentifier=hash\n' "IP:$gateway,IP:127.0.0.1" > extensions
+openssl x509 -req -in request.csr -CA directory.pem -CAkey ca.key -CAcreateserial \
+  -days 2 -extfile extensions -out serving.pem
 sudo install -m 600 directory.pem "$lab/directory.pem"
 cat > pebble.json <<CONFIG
 {"pebble":{
   "listenAddress":"$gateway:14000", "managementListenAddress":"127.0.0.1:15000",
-  "certificate":"directory.pem", "privateKey":"directory.key",
+  "certificate":"serving.pem", "privateKey":"directory.key",
   "httpPort":80, "tlsPort":443, "keyAlgorithm":"ecdsa",
   "profiles":{"default":{"description":"Disposable VM","validityPeriod":7776000}}
 }}
