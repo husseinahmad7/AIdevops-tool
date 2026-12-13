@@ -11,8 +11,9 @@ from pathlib import Path
 
 from .compose import dependency_order, has_healthcheck
 from .errors import OpsError, require
+from .models import AcmeDirectory
 from .process import Commands
-from .util import atomic_write, canonical, memory_bytes, utcnow
+from .util import atomic_write, canonical, digest, file_hash, memory_bytes, utcnow
 from .verification import probe, service_checks
 
 OWNER = "io.aidevops.owner"
@@ -22,6 +23,14 @@ GENERATION = "io.aidevops.generation"
 ROLE = "io.aidevops.role"
 OPERATION = "io.aidevops.operation"
 CERT_SOURCE = "io.aidevops.certificate-source"
+
+
+def certificate_source(policy):
+    if isinstance(policy.tls, AcmeDirectory):
+        return "acme-" + digest(policy.tls.model_dump(mode="json"))
+    return "provided" if policy.tls == "provided" else "acme"
+
+
 LOG_OPTIONS = {
     "max-size": "10m",
     "max-file": "5",
@@ -317,8 +326,7 @@ class Docker:
                 "memory_capacity",
                 "Insufficient temporary capacity for the HTTP group",
             )
-        if policy.tls == "provided":
-            self.check_provided_certificate()
+        self.check_certificate_files(policy)
         ingress = self.inspect("container", "aidevops-ingress")
         if ingress:
             self.check_certificate_source(ingress, policy)
@@ -825,6 +833,26 @@ class Docker:
                     ),
                 )
 
+    def check_certificate_files(self, policy):
+        if policy.tls == "provided":
+            self.check_provided_certificate()
+        if isinstance(policy.tls, AcmeDirectory) and policy.tls.ca_sha256:
+            ca = self.root / "ingress" / "acme-authority.pem"
+            require(
+                ca.is_file()
+                and not ca.is_symlink()
+                and ca.stat().st_uid == 0
+                and ca.stat().st_mode & 0o022 == 0
+                and ca.stat().st_size <= 1024**2
+                and file_hash(ca) == policy.tls.ca_sha256,
+                "acme_authority",
+                "ACME authority file is missing, unsafe or has changed",
+            )
+            try:
+                ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cafile=ca)
+            except (OSError, ValueError) as exc:
+                raise OpsError("acme_authority", "Invalid ACME authority PEM") from exc
+
     def check_provided_certificate(self):
         directory = self.root / "ingress" / "provided"
         chain, key = directory / "fullchain.pem", directory / "privkey.pem"
@@ -857,16 +885,14 @@ class Docker:
     def check_certificate_source(ingress, policy):
         labels = ingress["Config"].get("Labels") or {}
         require(
-            labels.get(CERT_SOURCE, "acme")
-            == ("provided" if policy.tls == "provided" else "acme"),
+            labels.get(CERT_SOURCE, "acme") == certificate_source(policy),
             "ingress_upgrade",
             "Changing the ingress certificate source requires separate host maintenance",
         )
 
     def ensure_ingress(self, release, policy):
         provided = policy.tls == "provided"
-        if provided:
-            self.check_provided_certificate()
+        self.check_certificate_files(policy)
         existing = self.inspect("container", "aidevops-ingress")
         if existing:
             self.check_certificate_source(existing, policy)
@@ -876,7 +902,8 @@ class Docker:
         self.routes_path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
         if not self.routes_path.exists():
             atomic_write(self.routes_path, canonical(self.routes()), mode=0o644)
-        certs = self.root / "ingress" / ("provided" if provided else "certs")
+        source = certificate_source(policy)
+        certs = self.root / "ingress" / ("certs" if source == "acme" else source)
         certs.mkdir(exist_ok=True, mode=0o700)
         bind = "127.0.0.1:" if policy.local_only else ""
         args = [
@@ -892,7 +919,7 @@ class Docker:
             "--label",
             f"{OWNER}=aidevops",
             "--label",
-            f"{CERT_SOURCE}={'provided' if provided else 'acme'}",
+            f"{CERT_SOURCE}={source}",
             "--publish",
             f"{bind}{policy.http_port}:80",
             "--publish",
@@ -909,14 +936,24 @@ class Docker:
             "max-size=10m",
             "--log-opt",
             "max-file=5",
-            self.local_image_id(release.images["_ingress"].image_id),
-            "--entrypoints.web.address=:80",
-            "--entrypoints.websecure.address=:443",
-            "--providers.file.directory=/dynamic",
-            "--providers.file.watch=true",
-            "--api.insecure=true",
-            "--ping=true",
         ]
+        custom = policy.tls if isinstance(policy.tls, AcmeDirectory) else None
+        if custom and custom.ca_sha256:
+            ca = self.root / "ingress" / "acme-authority.pem"
+            args.extend(
+                ["--mount", f"type=bind,src={ca},dst=/acme-authority.pem,readonly"]
+            )
+        args.extend(
+            [
+                self.local_image_id(release.images["_ingress"].image_id),
+                "--entrypoints.web.address=:80",
+                "--entrypoints.websecure.address=:443",
+                "--providers.file.directory=/dynamic",
+                "--providers.file.watch=true",
+                "--api.insecure=true",
+                "--ping=true",
+            ]
+        )
         if not provided:
             args.extend(
                 [
@@ -924,6 +961,14 @@ class Docker:
                     "--certificatesresolvers.acme.acme.httpchallenge.entrypoint=web",
                 ]
             )
+        if custom:
+            args.append(
+                f"--certificatesresolvers.acme.acme.caserver={custom.directory}"
+            )
+            if custom.ca_sha256:
+                args.append(
+                    "--certificatesresolvers.acme.acme.cacertificates=/acme-authority.pem"
+                )
         self.commands.run(args)
 
     def connect_ingress(self, release, generation):

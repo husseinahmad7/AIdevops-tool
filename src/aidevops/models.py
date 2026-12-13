@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    HttpUrl,
     field_validator,
     model_serializer,
     model_validator,
@@ -198,6 +199,25 @@ class FileLog(Model):
     keep: int = Field(default=5, ge=1, le=30)
 
 
+class AcmeDirectory(Model):
+    """Host-owned issuer selection, including a private ACME directory."""
+
+    directory: HttpUrl
+    ca_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("directory")
+    @classmethod
+    def https_directory(cls, url):
+        if url.scheme != "https" or any(
+            part is not None
+            for part in (url.username, url.password, url.query, url.fragment)
+        ):
+            raise ValueError(
+                "Use an HTTPS ACME directory without credentials, query or fragment"
+            )
+        return url
+
+
 class HostPolicy(Model):
     version: Literal[1] = 1
     host_id: str
@@ -211,7 +231,7 @@ class HostPolicy(Model):
     # The runner owns these bindings; callers cannot substitute endpoints.
     http_port: int = Field(default=80, ge=1, le=65535)
     https_port: int = Field(default=443, ge=1, le=65535)
-    tls: bool | Literal["provided"] = True
+    tls: bool | Literal["provided"] | AcmeDirectory = True
     local_only: bool = False
     admin_port: int = Field(default=18080, ge=1024, le=65535)
     max_artifact_bytes: int = Field(default=20 * 1024**3, ge=1024**2)

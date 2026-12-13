@@ -35,8 +35,12 @@ def select(paths, *, full=False):
             "tests/integration/github_recovery.sh",
             "tests/integration/provision_guest.sh",
             "tests/integration/reboot_lab.py",
+            ".github/workflows/disaster-lab.yml",
+            "tests/integration/disaster_lab.py",
+            "tests/integration/github_disaster.sh",
+            "tests/integration/public_site.sh",
         }:
-            # These files are exclusive to the manual VM experiment. Changes to
+            # These files are exclusive to manual VM experiments. Changes to
             # the shared Docker fixture still select the full integration lane.
             core = True
         elif path.startswith(("src/", "examples/", "tests/integration/")) or path in {

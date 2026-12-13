@@ -7,7 +7,39 @@ import shutil
 
 from .errors import OpsError, require
 from .process import private_environment
-from .util import atomic_write, canonical, digest, utcnow
+from .util import atomic_write, canonical, digest, file_hash, utcnow
+
+
+def verified_payload(destination):
+    """Check all payload bytes before reading recovered configuration or state."""
+    candidates = list(destination.rglob("metadata.json"))
+    require(len(candidates) == 1, "backup_manifest", "Backup payload is ambiguous")
+    payload = candidates[0].parent
+    require(
+        not any(p.is_symlink() for p in destination.rglob("*")),
+        "backup_integrity",
+        "Unexpected link in backup",
+    )
+    hashes = json.loads((payload / "checksums.json").read_text())
+    files = {str(p.relative_to(payload)) for p in payload.rglob("*") if p.is_file()} - {
+        "checksums.json"
+    }
+    require(
+        isinstance(hashes, dict)
+        and set(hashes) == files
+        and {
+            "metadata.json",
+            "database.dump",
+            "globals.sql",
+            "state.sqlite",
+            "host-policy.json",
+        }
+        <= files
+        and all(file_hash(payload / key) == value for key, value in hashes.items()),
+        "backup_integrity",
+        "Backup files or checksums differ from the manifest",
+    )
+    return payload, json.loads((payload / "metadata.json").read_text())
 
 
 class PostgresRecovery:
@@ -261,8 +293,6 @@ class PostgresRecovery:
             completed_jobs=sorted(self.state.completed_jobs(plan.release)),
         )
         atomic_write(payload / "metadata.json", canonical(metadata))
-        from .util import file_hash
-
         hashes = {
             str(p.relative_to(payload)): file_hash(p)
             for p in payload.rglob("*")
@@ -402,8 +432,6 @@ class PostgresRecovery:
             ) from exc
 
     def validate_snapshot(self, operation, plan, release, directory):
-        from .util import file_hash
-
         require(
             plan.snapshot is not None
             and re.fullmatch(r"[0-9a-f]{64}", plan.snapshot) is not None,
@@ -456,38 +484,7 @@ class PostgresRecovery:
                 ["restore", plan.snapshot, "--target", str(destination), "--verify"],
                 directory,
             )
-            candidates = list(destination.rglob("metadata.json"))
-            require(
-                len(candidates) == 1, "backup_manifest", "Backup payload is ambiguous"
-            )
-            payload = candidates[0].parent
-            require(
-                not any(p.is_symlink() for p in destination.rglob("*")),
-                "backup_integrity",
-                "Unexpected link in backup",
-            )
-            hashes = json.loads((payload / "checksums.json").read_text())
-            files = {
-                str(p.relative_to(payload)) for p in payload.rglob("*") if p.is_file()
-            } - {"checksums.json"}
-            require(
-                isinstance(hashes, dict)
-                and set(hashes) == files
-                and {
-                    "metadata.json",
-                    "database.dump",
-                    "globals.sql",
-                    "state.sqlite",
-                    "host-policy.json",
-                }
-                <= files
-                and all(
-                    file_hash(payload / key) == value for key, value in hashes.items()
-                ),
-                "backup_integrity",
-                "Backup files or checksums differ from the manifest",
-            )
-            metadata = json.loads((payload / "metadata.json").read_text())
+            payload, metadata = verified_payload(destination)
             require(
                 metadata == selected
                 and metadata["stack"] == plan.stack
@@ -655,6 +652,7 @@ class PostgresRecovery:
         )
         self.runtime.stop_app(release)
         self.runtime.fence(isolated, 30)
+        existing_database = self.runtime.inspect("container", original) is not None
         self.runtime.fence(original, 30)
         current = self.state.stack(plan.stack)
         definition = current["definition"]
@@ -675,7 +673,10 @@ class PostgresRecovery:
         self.state.event(
             operation,
             "database_cutover",
-            {"snapshot": plan.snapshot, "original_volume_preserved": True},
+            {
+                "snapshot": plan.snapshot,
+                "original_volume_preserved": True if existing_database else None,
+            },
         )
         # The durable restored marker makes subsequent resume independent of dump files.
         if (directory / "download").exists():

@@ -109,3 +109,72 @@ def test_certificate_mode_is_host_controlled_and_read_only(
     ]
     assert "/ingress/provided" not in json.dumps(routes)
     assert host.policy.value.tls is True
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        "http://authority.test/dir",
+        "https://u:p@authority.test/dir",
+        "https://authority.test/dir?key=x",
+        "https://authority.test/dir#key",
+    ],
+)
+def test_acme_directory_requires_https_and_no_credentials(host, directory):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        HostPolicy.model_validate(
+            {**host.policy.value.model_dump(), "tls": {"directory": directory}}
+        )
+
+
+def test_issuer_selection_is_host_bound_and_separates_acme_state(
+    host, release_factory, monkeypatch
+):
+    from aidevops.runtime import certificate_source
+
+    runtime = Docker(host.root, host.store, host.secrets)
+    release = host.store.release(release_factory())
+    url = "https://acme-staging-v02.api.letsencrypt.org/directory"
+    policy = HostPolicy.model_validate(
+        {**host.policy.value.model_dump(), "tls": {"directory": url}}
+    )
+    offered = []
+    monkeypatch.setattr(runtime, "inspect", lambda *_: None)
+    monkeypatch.setattr(runtime.commands, "run", offered.append)
+    runtime.ensure_ingress(release, policy)
+    (args,) = offered
+    source = certificate_source(policy)
+    assert source.startswith("acme-") and CERT_SOURCE + "=" + source in args
+    assert f"--certificatesresolvers.acme.acme.caserver={url}" in args
+    assert "--certificatesresolvers.acme.acme.httpchallenge.entrypoint=web" in args
+    assert any(s.endswith("/" + source + ",dst=/certs") for s in args)
+    assert not any("cacertificates" in s for s in args)
+    existing = {"Config": {"Labels": {CERT_SOURCE: source}}}
+    runtime.check_certificate_source(existing, policy)
+    with pytest.raises(OpsError, match="maintenance"):
+        runtime.check_certificate_source(existing, host.policy.value)
+    with pytest.raises(OpsError, match="maintenance"):
+        runtime.check_certificate_source({"Config": {"Labels": {}}}, policy)
+    runtime.publish(release, "r1", policy)
+    assert runtime.routes()["http"]["routers"]["demo--web"]["tls"] == {
+        "certResolver": "acme"
+    }
+
+
+def test_private_acme_rejects_missing_or_linked_authority(host, release_factory):
+    runtime = Docker(host.root, host.store, host.secrets)
+    policy = HostPolicy.model_validate(
+        {
+            **host.policy.value.model_dump(),
+            "tls": {"directory": "https://ca.example.test/dir", "ca_sha256": "4" * 64},
+        }
+    )
+    for linked in (False, True):
+        if linked:
+            (host.root / "ingress").mkdir(exist_ok=True)
+            (host.root / "ingress" / "acme-authority.pem").symlink_to(host.policy_path)
+        with pytest.raises(OpsError) as failure:
+            runtime.ensure_ingress(host.store.release(release_factory()), policy)
+        assert failure.value.code == "acme_authority"
