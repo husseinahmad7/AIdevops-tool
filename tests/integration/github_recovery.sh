@@ -36,6 +36,7 @@ printf '[127.0.0.1]:2224 %s\n' "$(cat guest-host.pub)" > guest-known
 printf '[10.0.2.2]:2225 %s\n' "$(cat archive-host.pub)" > archive-known
 openssl rand -hex 32 > lab-restic-password
 sudo chmod 755 "$jail"
+sudo install -m 644 archive-client.pub "$jail/authorized_keys"
 sudo install -d -m 700 -o "$(id -un)" "$jail/repo"
 sudo install -d -m 755 /run/sshd
 cat > sshd_config <<CONFIG
@@ -47,7 +48,7 @@ UsePAM yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 AuthenticationMethods publickey
-AuthorizedKeysFile $scratch/archive-client.pub
+AuthorizedKeysFile $jail/authorized_keys
 AllowUsers $(id -un)
 DisableForwarding yes
 ChrootDirectory $jail
@@ -96,7 +97,17 @@ wait_boot() {
     kill -0 "$vm_pid"
     if boot_id=$("${guest[@]}" cat /proc/sys/kernel/random/boot_id 2>ssh-errors) &&
        [[ $boot_id =~ ^[a-f0-9-]{36}$ && $boot_id != "${1:-}" ]]; then
-      "${guest[@]}" sudo cloud-init status --wait
+      local status=0
+      "${guest[@]}" sudo cloud-init status --wait --format json > cloud-status || status=$?
+      # Exit 2 includes non-fatal warnings. Report them and independently
+      # require the boot, pinned SSH identity and provisioning prerequisites.
+      [[ $status == 0 || $status == 2 ]] || return "$status"
+      jq -e 'select(.status == "done" and (.errors | length) == 0)
+        | {status, extended_status, warning_counts: (.recoverable_errors // {} | map_values(length))}' cloud-status
+      if [[ $status == 2 ]]; then
+        echo "::warning::cloud-init reported recoverable issues. Checking the guest separately."
+      fi
+      "${guest[@]}" 'test "$(hostname)" = recovery-guest && sudo -n true'
       return
     fi
     sleep 3
@@ -108,6 +119,8 @@ wait_boot() {
 wait_boot
 tar -cf - archive-client archive-known config | "${guest[@]}" 'sudo install -d -m 700 /root/.ssh && sudo tar -xf - --no-same-owner -C /root/.ssh'
 "${guest[@]}" 'sudo tee /root/lab-restic-password >/dev/null && sudo chmod 600 /root/lab-restic-password' < lab-restic-password
+echo "Check pinned, chrooted SFTP access from the guest"
+"${guest[@]}" 'sudo sftp -b - ad-backup' <<< 'ls /repo/'
 git -C "$source_dir" archive HEAD | "${guest[@]}" 'mkdir app && tar -xf - -C app'
 echo "Provision isolated Docker, database, and TLS fixture"
 "${guest[@]}" 'cd app && sudo bash -se' < "$source_dir/tests/integration/provision_guest.sh"
