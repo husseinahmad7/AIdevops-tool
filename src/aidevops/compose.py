@@ -39,12 +39,36 @@ BUILD_KEYS = {"context", "dockerfile", "args", "target", "secrets", "platforms"}
 SECRET_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}@[0-9a-f]{32}$")
 
 
+class ProjectLoader(yaml.SafeLoader):
+    """Reject repeated explicit keys before PyYAML expands merge keys."""
+
+    def compose_mapping_node(self, anchor):
+        node = super().compose_mapping_node(anchor)
+        keys = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                raise OpsError("configuration", "Use scalar YAML keys")
+            identity = (key.tag, key.value)
+            require(
+                identity not in keys,
+                "duplicate_key",
+                f"Duplicate YAML key on line {key.start_mark.line + 1}",
+            )
+            keys.add(identity)
+        return node
+
+
 def load_yaml(path: Path):
+    require(
+        path.is_file() and not path.is_symlink(),
+        "configuration",
+        "Provide local Compose and aidevops.yml files without symlinks",
+    )
     require(
         path.stat().st_size <= 1024 * 1024, "input_size", "Configuration exceeds 1 MiB"
     )
     try:
-        result = yaml.safe_load(path.read_text())
+        result = yaml.load(path.read_text(), Loader=ProjectLoader)
         require(
             isinstance(result, dict), "configuration", "Configuration must be a mapping"
         )
@@ -79,7 +103,67 @@ def mapping(value):
     return value.copy()
 
 
-def compile_project(root: Path):
+def validate_image_reference(reference):
+    require(
+        isinstance(reference, str)
+        and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,1023}", reference)),
+        "image",
+        "Image references must be explicit",
+    )
+
+
+def healthcheck_disabled(service):
+    check = service.get("healthcheck") or {}
+    return check.get("disable") is True or check.get("test") == ["NONE"]
+
+
+def has_healthcheck(service):
+    return bool(service.get("healthcheck")) and not healthcheck_disabled(service)
+
+
+def validate_lifecycle(spec, compose):
+    """Shared invariants for source compilation and independent host validation."""
+    services = compose["services"]
+    domains = set()
+    for name, service in services.items():
+        policy = spec.services[name]
+        require(
+            service.get("healthcheck") is None
+            or isinstance(service["healthcheck"], dict),
+            "healthcheck",
+            "Use a Compose healthcheck mapping",
+        )
+        if policy.role == "http":
+            require(
+                policy.domain not in domains,
+                "domain_conflict",
+                "Each HTTP service needs its own hostname",
+            )
+            domains.add(policy.domain)
+    for service in services.values():
+        for dep, condition in service.get("depends_on", {}).items():
+            kind = condition.get("condition", "service_started")
+            require(
+                kind != "service_completed_successfully"
+                or spec.services[dep].role == "job",
+                "job_dependency",
+                "Only jobs can be required to complete successfully",
+            )
+            require(
+                kind != "service_healthy" or not healthcheck_disabled(services[dep]),
+                "healthcheck",
+                "A service_healthy dependency cannot disable its healthcheck",
+            )
+    if spec.database:
+        require(
+            spec.database.service in services
+            and spec.services[spec.database.service].role == "stateful",
+            "database",
+            "Database must name a stable service",
+        )
+
+
+def compile_project(root: Path, *, platform=None):
     root = root.resolve()
     spec = StackSpec.model_validate(load_yaml(root / "aidevops.yml"))
     original = load_yaml(find_compose(root))
@@ -119,6 +203,7 @@ def compile_project(root: Path):
         "volumes": copy.deepcopy(volumes),
     }
     builds = {}
+    scanned_contexts = set()
     files = {}
     for name, source in services.items():
         safe_name(name)
@@ -156,12 +241,21 @@ def compile_project(root: Path):
                 "build_context",
                 "Local context and Dockerfile are required",
             )
-            for path in context.rglob("*"):
-                require(
-                    not path.is_symlink(),
-                    "build_symlink",
-                    "Build contexts containing symlinks are unsupported",
-                )
+            if context not in scanned_contexts:
+                for path in context.rglob("*"):
+                    require(
+                        not path.is_symlink(),
+                        "build_symlink",
+                        "Build contexts containing symlinks are unsupported",
+                    )
+                scanned_contexts.add(context)
+            require(
+                not build.get("platforms")
+                or build["platforms"] in (["linux/amd64"], ["linux/arm64"])
+                and (platform is None or build["platforms"] == [platform]),
+                "platform",
+                "Only the selected single platform may be built",
+            )
             args = mapping(build.get("args"))
             require(
                 all(
@@ -192,6 +286,8 @@ def compile_project(root: Path):
                 "dockerfile": str(dockerfile),
                 "args": args,
             }
+        else:
+            validate_image_reference(source["image"])
         env = {}
         env_files = source.get("env_file", [])
         env_files = [env_files] if isinstance(env_files, str) else env_files
@@ -427,13 +523,7 @@ def compile_project(root: Path):
         service.pop("deploy", None)
         result["services"][name] = service
     dependency_order(result)
-    if spec.database:
-        require(
-            spec.database.service in services
-            and spec.services[spec.database.service].role == "stateful",
-            "database",
-            "Database must name a stable service",
-        )
+    validate_lifecycle(spec, result)
     return spec, result, builds, files
 
 

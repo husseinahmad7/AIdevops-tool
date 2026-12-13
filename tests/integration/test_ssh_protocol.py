@@ -148,6 +148,7 @@ def test_mcp_stdio_uses_agent_authority_and_refuses_human_keys():
                 assert names == {
                     "list_targets",
                     "inspect_stack",
+                    "verify_stack",
                     "plan_operation",
                     "apply_plan",
                     "operation_status",
@@ -159,6 +160,11 @@ def test_mcp_stdio_uses_agent_authority_and_refuses_human_keys():
                     "inspect_stack", {"target": "agent", "stack": "demo"}
                 )
                 assert json.loads(result.content[0].text)["stack"]["name"] == "demo"
+                result = await session.call_tool(
+                    "verify_stack", {"target": "agent", "stack": "demo"}
+                )
+                verified = json.loads(result.content[0].text)
+                assert verified["success"] and verified["http_checks"], verified
                 result = await session.call_tool(
                     "inspect_stack", {"target": "operator", "stack": "demo"}
                 )

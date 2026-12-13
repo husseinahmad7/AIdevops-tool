@@ -56,7 +56,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y podman restic
+      - run: sudo apt-get update && sudo apt-get install -y podman restic openssh-server jq
       - run: python -m venv .venv && .venv/bin/pip install -e '.[dev,mcp]'
       - name: Real Docker runtime acceptance
-        run: sudo env AIDEVOPS_DISPOSABLE_HOST=1 "$PWD/.venv/bin/python" -m pytest tests/integration -q -s
+        run: |
+          sudo env AIDEVOPS_DISPOSABLE_HOST=1 AIDEVOPS_KEEP_FIXTURE=1 \
+            AIDEVOPS_TEST_HOST_ROOT=/var/lib/aidevops \
+            AIDEVOPS_INTEGRATION_REPORT="$RUNNER_TEMP/aidevops-report.json" \
+            "$PWD/.venv/bin/python" -m pytest tests/integration/test_docker_runtime.py -q -s
+      - name: Restricted loopback SSH and stdio MCP acceptance
+        env:
+          AIDEVOPS_DISPOSABLE_HOST: '1'
+        run: bash tests/integration/github_ssh.sh

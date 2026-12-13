@@ -25,6 +25,7 @@ class Target(Model):
 class SSHClient:
     def __init__(self, target: Target):
         self.target = target
+        self.host_info = None
 
     def call(self, method, params=None, request_id=None):
         request = Request(
@@ -129,7 +130,8 @@ def target_client(path: Path, name: str):
         "Target is not enrolled in the local target inventory",
     )
     client = SSHClient(Target.model_validate(data["targets"][name]))
-    client.verify()
+    # Each CLI invocation or MCP tool call gets a new, freshly verified client.
+    client.host_info = client.verify()
     return client
 
 

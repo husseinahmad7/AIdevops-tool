@@ -216,21 +216,23 @@ class State:
             ).fetchall()
         return [r[0] for r in rows]
 
-    def stack(self, name):
-        with self.connection() as db:
-            row = db.execute("SELECT * FROM stacks WHERE name=?", (name,)).fetchone()
+    @staticmethod
+    def _stack(row):
         if row:
             result = dict(row)
             result["definition"] = json.loads(result["definition"])
             return result
         return None
 
+    def stack(self, name):
+        with self.connection() as db:
+            return self._stack(
+                db.execute("SELECT * FROM stacks WHERE name=?", (name,)).fetchone()
+            )
+
     def stacks(self):
         with self.connection() as db:
-            return [
-                self.stack(row[0])
-                for row in db.execute("SELECT name FROM stacks").fetchall()
-            ]
+            return [self._stack(row) for row in db.execute("SELECT * FROM stacks")]
 
     def set_stack(self, name, release, definition):
         with self.connection() as db:

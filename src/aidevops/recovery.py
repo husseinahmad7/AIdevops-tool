@@ -596,8 +596,10 @@ class PostgresRecovery:
         self.runtime.connect_ingress(release, generation)
         self.runtime.http(release, generation, operation)
         self.runtime.handover(release, generation, operation)
+        self.runtime.check_services(release, generation)
         self.runtime.publish(release, generation, self.policy.value)
         self.runtime.verify_routes(release, generation, self.policy.value)
+        self.runtime.check_services(release, generation)
         definition["generation"] = generation
         self.state.set_stack(plan.stack, plan.release, definition)
         self.state.event(

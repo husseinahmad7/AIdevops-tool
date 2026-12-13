@@ -8,7 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .compose import dependency_order
+from .compose import dependency_order, has_healthcheck
 from .errors import OpsError, require
 from .process import Commands
 from .util import atomic_write, canonical, memory_bytes, utcnow
@@ -20,6 +20,95 @@ SERVICE = "io.aidevops.service"
 GENERATION = "io.aidevops.generation"
 ROLE = "io.aidevops.role"
 OPERATION = "io.aidevops.operation"
+LOG_OPTIONS = {
+    "max-size": "10m",
+    "max-file": "5",
+    "compress": "true",
+    "mode": "non-blocking",
+    "max-buffer-size": "4m",
+}
+
+
+def running(state):
+    # Docker can retain Running=true while the process is paused or restarting.
+    return (
+        state.get("Running") is True
+        and state.get("Status") == "running"
+        and not any(state.get(flag) for flag in ("Paused", "Restarting", "Dead"))
+    )
+
+
+def live_services(runtime, release, generation, containers):
+    """Use the same service evidence at cutover, during soak and on user demand."""
+    by_service = {}
+    for container in containers:
+        labels = container.get("Config", {}).get("Labels") or {}
+        if labels.get(OWNER) == "aidevops" and labels.get(STACK) == release.spec.stack:
+            by_service.setdefault(labels.get(SERVICE), []).append(container)
+    results = []
+    for name, policy in release.spec.services.items():
+        if policy.role == "job":
+            continue
+        expected = "stable" if policy.role == "stateful" else generation
+        candidates = by_service.get(name, [])
+        matches = [
+            c
+            for c in candidates
+            if c["Config"]["Labels"].get(ROLE) == policy.role
+            and c["Config"]["Labels"].get(GENERATION) == expected
+        ]
+        item = matches[0] if len(matches) == 1 else {}
+        state = item.get("State", {})
+        health = state.get("Health", {}).get("Status")
+        needs_health = (
+            has_healthcheck(release.compose["services"][name]) or health is not None
+        )
+        reason = None
+        if not matches:
+            reason = "missing_container"
+        elif len(matches) > 1:
+            reason = "duplicate_container"
+        elif not running(state):
+            reason = "not_running"
+        elif needs_health and health != "healthy":
+            reason = "healthcheck_failed"
+        elif item.get("Image") != runtime.local_image_id(release.images[name].image_id):
+            reason = "image_drift"
+        elif any(
+            c is not item
+            and c.get("State", {}).get("Running")
+            and (
+                policy.role in {"worker", "scheduler"}
+                or c["Config"]["Labels"].get(ROLE) in {"worker", "scheduler"}
+            )
+            for c in candidates
+        ):
+            reason = "unfenced_worker"
+        logging = item.get("HostConfig", {}).get("LogConfig")
+        results.append(
+            {
+                "service": name,
+                "role": policy.role,
+                "evidence": (
+                    "container_healthcheck" if needs_health else "process_running_only"
+                ),
+                "running": running(state),
+                "state": state.get("Status"),
+                "health": health,
+                "log_policy_match": (
+                    logging.get("Type") == "local"
+                    and all(
+                        (logging.get("Config") or {}).get(k) == v
+                        for k, v in LOG_OPTIONS.items()
+                    )
+                    if logging
+                    else None
+                ),
+                "success": reason is None,
+                "reason": reason,
+            }
+        )
+    return results
 
 
 class Docker:
@@ -73,9 +162,11 @@ class Docker:
             else {"http": {"routers": {}, "services": {}, "middlewares": {}}}
         )
 
-    def fingerprint(self, stack):
+    def fingerprint(self, stack, *, containers=None):
         selected = []
-        for container in self.containers(stack):
+        if containers is None:
+            containers = self.containers(stack)
+        for container in containers:
             config = container["Config"]
             selected.append(
                 {
@@ -93,6 +184,7 @@ class Docker:
                         for m in container.get("Mounts", [])
                     ],
                     "restart": container["HostConfig"].get("RestartPolicy"),
+                    "logging": container["HostConfig"].get("LogConfig"),
                     "limits": {
                         k: container["HostConfig"].get(k)
                         for k in (
@@ -444,13 +536,7 @@ class Docker:
             source["restart"] = "no" if policy.role == "job" else "unless-stopped"
             source["logging"] = {
                 "driver": "local",
-                "options": {
-                    "max-size": "10m",
-                    "max-file": "5",
-                    "compress": "true",
-                    "mode": "non-blocking",
-                    "max-buffer-size": "4m",
-                },
+                "options": LOG_OPTIONS.copy(),
             }
             source["environment"] = {
                 k: self._materialize(v) for k, v in source["environment"].items()
@@ -541,7 +627,7 @@ class Docker:
                     return
             else:
                 health = state.get("Health", {}).get("Status")
-                if state.get("Running") and (
+                if running(state) and (
                     health == "healthy"
                     or health is None
                     and condition == "service_started"
@@ -582,7 +668,7 @@ class Docker:
                 current,
                 condition=(
                     "service_healthy"
-                    if release.compose["services"][name].get("healthcheck")
+                    if has_healthcheck(release.compose["services"][name])
                     else "service_started"
                 ),
             )
@@ -663,7 +749,7 @@ class Docker:
                 attempts=policy.readiness_attempts,
                 condition=(
                     "service_healthy"
-                    if release.compose["services"][name].get("healthcheck")
+                    if has_healthcheck(release.compose["services"][name])
                     else "service_started"
                 ),
             )
@@ -729,7 +815,7 @@ class Docker:
                     attempts=policy.readiness_attempts,
                     condition=(
                         "service_healthy"
-                        if release.compose["services"][name].get("healthcheck")
+                        if has_healthcheck(release.compose["services"][name])
                         else "service_started"
                     ),
                 )
@@ -847,6 +933,16 @@ class Docker:
                 if attempt + 1 == service.readiness_attempts:
                     raise
                 time.sleep(1)
+
+    def check_services(self, release, generation):
+        for item in live_services(
+            self, release, generation, self.containers(release.spec.stack)
+        ):
+            require(
+                item["success"],
+                item["reason"],
+                "Candidate service did not pass runtime checks",
+            )
 
     def publish(self, release, generation, policy):
         routes = self.routes()

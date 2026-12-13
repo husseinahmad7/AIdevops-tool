@@ -2,7 +2,7 @@
 
 from .errors import OpsError, require
 from .executor import host_lock
-from .runtime import GENERATION, OWNER, ROLE, SERVICE, STACK
+from .runtime import live_services
 from .util import digest, utcnow
 
 
@@ -13,6 +13,10 @@ def liveness(containers):
                 {
                     "id": c["Id"],
                     "running": c.get("State", {}).get("Running"),
+                    "status": c.get("State", {}).get("Status"),
+                    "paused": c.get("State", {}).get("Paused"),
+                    "restarting": c.get("State", {}).get("Restarting"),
+                    "dead": c.get("State", {}).get("Dead"),
                     "health": c.get("State", {}).get("Health", {}).get("Status"),
                     "started": c.get("State", {}).get("StartedAt"),
                     "finished": c.get("State", {}).get("FinishedAt"),
@@ -47,59 +51,30 @@ def verify_stack(host, stack):
                 generation=current["definition"]["generation"],
             )
             generation = host.state.generation()
-            before = host.runtime.fingerprint(stack)
-            report["observed_fingerprint"] = before
             release = host.store.release(current["release"])
             containers = host.runtime.containers(stack)
+            before = host.runtime.fingerprint(stack, containers=containers)
+            report["observed_fingerprint"] = before
             before_liveness = liveness(containers)
-            completed = host.state.completed_jobs(current["release"])
-            for name, service in release.spec.services.items():
-                if service.role == "job":
-                    result = {
-                        "service": name,
-                        "role": "job",
-                        "evidence": "historical_job_receipt",
-                        "success": name in completed,
-                    }
-                else:
-                    expected_generation = (
-                        "stable" if service.role == "stateful" else report["generation"]
+            report["services"] = live_services(
+                host.runtime, release, report["generation"], containers
+            )
+            jobs = [
+                name
+                for name, service in release.spec.services.items()
+                if service.role == "job"
+            ]
+            if jobs:
+                completed = host.state.completed_jobs(current["release"])
+                for name in jobs:
+                    report["services"].append(
+                        {
+                            "service": name,
+                            "role": "job",
+                            "evidence": "historical_job_receipt",
+                            "success": name in completed,
+                        }
                     )
-                    matching = [
-                        c
-                        for c in containers
-                        if c.get("Config", {}).get("Labels", {}).get(OWNER)
-                        == "aidevops"
-                        and c["Config"]["Labels"].get(STACK) == stack
-                        and c["Config"]["Labels"].get(SERVICE) == name
-                        and c["Config"]["Labels"].get(ROLE) == service.role
-                        and c["Config"]["Labels"].get(GENERATION) == expected_generation
-                    ]
-                    state = matching[0].get("State", {}) if len(matching) == 1 else {}
-                    declared = bool(
-                        release.compose["services"][name].get("healthcheck")
-                    )
-                    health = state.get("Health", {}).get("Status")
-                    healthy = (
-                        health == "healthy" if declared or health is not None else True
-                    )
-                    result = {
-                        "service": name,
-                        "role": service.role,
-                        "evidence": (
-                            "container_healthcheck"
-                            if declared or health
-                            else "process_running_only"
-                        ),
-                        "running": bool(state.get("Running")),
-                        "health": health,
-                        "success": len(matching) == 1
-                        and bool(state.get("Running"))
-                        and healthy
-                        and matching[0].get("Image")
-                        == host.runtime.local_image_id(release.images[name].image_id),
-                    }
-                report["services"].append(result)
             if any(s.role == "http" for s in release.spec.services.values()):
                 report["http_checks"] = host.runtime.verify_routes(
                     release, report["generation"], host.policy.value, attempts=2
@@ -110,15 +85,16 @@ def verify_stack(host, stack):
                     "http_observation",
                     "No fresh HTTP observations returned",
                 )
+            after = host.runtime.containers(stack)
             require(
                 host.state.generation() == generation
                 and host.state.stack(stack) == current
-                and host.runtime.fingerprint(stack) == before,
+                and host.runtime.fingerprint(stack, containers=after) == before,
                 "observation_changed",
                 "Runtime changed during verification",
             )
             require(
-                liveness(host.runtime.containers(stack)) == before_liveness,
+                liveness(after) == before_liveness,
                 "observation_changed",
                 "Container health changed during verification",
             )
@@ -137,6 +113,9 @@ def verify_stack(host, stack):
                 "http_unreachable",
                 "http_deadline",
                 "command_unavailable",
+                "command_failed",
+                "invalid_response",
+                "output_limit",
             }
             else "failed"
         )

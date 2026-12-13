@@ -61,7 +61,8 @@ def test_fresh_verification_uses_read_authority_and_refuses_human_credential(
     class ReadClient:
         capabilities = ["read"]
 
-        def verify(self):
+        @property
+        def host_info(self):
             return {"capabilities": self.capabilities}
 
         def call(self, method, params, **_):
@@ -84,3 +85,35 @@ def test_fresh_verification_uses_read_authority_and_refuses_human_credential(
     )
     assert "mcp_credential" in str(output)
     assert len(calls) == 1
+
+
+def test_each_mcp_request_checks_host_identity_once(tmp_path, monkeypatch):
+    from aidevops.client import SSHClient
+
+    calls = []
+
+    def observe(self, method, params=None, request_id=None):
+        calls.append(method)
+        return {"capabilities": ["read"]} if method == "doctor" else {"stack": None}
+
+    targets = tmp_path / "targets.json"
+    targets.write_text(
+        json.dumps(
+            {
+                "targets": {
+                    "demo": {
+                        "host": "example.test",
+                        "host_id": "test",
+                        "user": "ado-agent",
+                    }
+                }
+            }
+        )
+    )
+    monkeypatch.setattr(SSHClient, "call", observe)
+    server = create_server(targets, tmp_path / "store")
+    for _ in range(2):
+        asyncio.run(
+            server.call_tool("inspect_stack", {"target": "demo", "stack": "demo"})
+        )
+    assert calls == ["doctor", "inspect", "doctor", "inspect"]

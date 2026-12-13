@@ -84,3 +84,28 @@ def test_cancellation_recovers_at_boundary(host, release_factory):
     assert result["status"] == "cancelled"
     assert result["action_outcome"] == "cancelled"
     assert "images" not in host.runtime.effects
+
+
+@pytest.mark.parametrize("failure_at,cutover", [(1, False), (2, True)])
+def test_service_failure_before_cutover_or_during_soak_recovers_previous(
+    host, release_factory, failure_at, cutover
+):
+    first = release_factory()
+    host.executor().run(admit(host, first))
+    second = admit(host, release_factory("v2"), request_id="b" * 32)
+    effects = host.runtime.effects
+    effects.clear()
+
+    def check_services(*_):
+        effects.append("check_services")
+        if effects.count("check_services") == failure_at:
+            raise OpsError("healthcheck_failed", "Worker lost heartbeat")
+
+    host.runtime.check_services = check_services
+    host.executor().run(second)
+    result = host.state.operation(second)
+    assert ("publish" in effects) is cutover
+    assert "retire" not in effects
+    assert result["status"] == "failed" and result["reason"] == "healthcheck_failed"
+    assert result["recovery_outcome"] == "succeeded"
+    assert host.state.stack("demo")["release"] == first

@@ -6,7 +6,7 @@ import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
 
-from .compose import compile_project, find_compose, load_yaml
+from .compose import compile_project, find_compose, load_yaml, validate_image_reference
 from .errors import OpsError, require
 from .models import Image, Release
 from .process import Commands
@@ -213,23 +213,27 @@ class Store:
         value = release.model_dump(mode="json")
         key = digest(value)
         path = self.root / "releases" / (key + ".json")
+        # A release often runs several commands from one image. Read the archive
+        # once per seal, but independently check every service's claimed metadata.
+        inspected = {}
         for image in release.images.values():
             blob = self.blob(image.blob)
-            require(
-                blob.is_file()
-                and blob.stat().st_size == image.size
-                and file_hash(blob) == image.blob,
-                "artifact_hash",
-                "Image blob is missing or corrupted",
-            )
-            image_id, platform, volumes = inspect_archive(blob)
+            if image.blob not in inspected:
+                require(
+                    blob.is_file() and file_hash(blob) == image.blob,
+                    "artifact_hash",
+                    "Image blob is missing or corrupted",
+                )
+                inspected[image.blob] = (blob.stat().st_size, inspect_archive(blob))
+            size, (image_id, platform, volumes) = inspected[image.blob]
+            require(size == image.size, "artifact_hash", "Image blob size differs")
             require(
                 (image_id, platform, sorted(volumes))
                 == (image.image_id, image.platform, sorted(image.volumes)),
                 "image_identity",
                 "Exported image identity does not match release",
             )
-        for blob_key in release.configs.values():
+        for blob_key in set(release.configs.values()):
             require(
                 file_hash(self.blob(blob_key)) == blob_key,
                 "artifact_hash",
@@ -297,7 +301,8 @@ def package(
 ):
     commands = commands or Commands()
     build_secrets = build_secrets or {}
-    spec, compose, builds, files = compile_project(root)
+    spec, compose, builds, files = compile_project(root, platform=platform)
+    validate_image_reference(proxy_image)
     root = root.resolve()
     require(
         not output.resolve().is_relative_to(root),
@@ -306,15 +311,25 @@ def package(
     )
     store = Store(output)
     images = {}
+    # No cache across invocations. Platform, excluded files and build secret
+    # mounts are shared by every build in this invocation.
+    prepared = {}
     for name in [*compose["services"], "_ingress"]:
-        tag = f"aidevops-bundle:{spec.stack}-{name.replace('_', '')}-{uuid.uuid4().hex}"
         if name in builds:
             build = builds[name]
-            require(
-                not build.get("platforms") or build["platforms"] == [platform],
-                "platform",
-                "Only the selected single platform may be built",
+            source_key = ("build", canonical(build))
+        else:
+            reference = (
+                proxy_image
+                if name == "_ingress"
+                else compose["services"][name]["image"]
             )
+            source_key = ("image", reference)
+        if source_key in prepared:
+            images[name] = prepared[source_key].model_copy(deep=True)
+            continue
+        tag = f"aidevops-bundle:{spec.stack}-{name.replace('_', '')}-{uuid.uuid4().hex}"
+        if name in builds:
             with tempfile.TemporaryDirectory(prefix="aidevops-context-") as temporary:
                 context = Path(temporary) / "context"
                 source = Path(build["context"])
@@ -383,19 +398,6 @@ def package(
                     args += ["--secret", f"id={key},src={Path(path).resolve()}"]
                 commands.run([*args, context], timeout=1800)
         else:
-            reference = (
-                proxy_image
-                if name == "_ingress"
-                else compose["services"][name]["image"]
-            )
-            require(
-                isinstance(reference, str)
-                and bool(
-                    re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,1023}", reference)
-                ),
-                "image",
-                "Image references must be explicit",
-            )
             image = source_image(commands, reference, platform)
             commands.run(["podman", "tag", image, tag])
         try:
@@ -429,6 +431,7 @@ def package(
                     platform=platform,
                     volumes=image_volumes,
                 )
+                prepared[source_key] = images[name]
         finally:
             commands.run(["podman", "untag", tag])
     for name, service in compose["services"].items():

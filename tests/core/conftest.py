@@ -62,7 +62,7 @@ class FakeRuntime:
     def preflight(self, *_, **__):
         self.effects.append("preflight")
 
-    def fingerprint(self, stack):
+    def fingerprint(self, stack, *, containers=None):
         return digest({"runtime": self.observed, "stack": stack})
 
     def containers(self, stack=None):
@@ -108,6 +108,9 @@ class FakeRuntime:
 
     def handover(self, *_):
         self.effect("handover")
+
+    def check_services(self, *_):
+        self.effect("check_services")
 
     def publish(self, *_):
         self.effect("publish")

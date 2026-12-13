@@ -98,11 +98,13 @@ def project_path(root: Path, relative: str) -> Path:
 
 
 def memory_bytes(value) -> int:
-    if isinstance(value, int):
+    if type(value) is int:
         require(value > 0, "memory_limit", "Memory limit must be positive")
         return value
-    match = re.fullmatch(r"([0-9]+)([kmgt]i?b?|b)?", str(value).lower())
+    match = re.fullmatch(r"([0-9]+)([kmgt](?:i?b)?|b)?", str(value).lower())
     require(match is not None, "memory_limit", "A concrete memory limit is required")
     units = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "t": 1024**4}
     suffix = (match[2] or "").replace("ib", "").rstrip("b")
-    return int(match[1]) * units[suffix]
+    amount = int(match[1])
+    require(amount > 0, "memory_limit", "Memory limit must be positive")
+    return amount * units[suffix]

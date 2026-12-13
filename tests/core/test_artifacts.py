@@ -157,3 +157,83 @@ def test_failed_source_pull_never_becomes_an_image():
 
     with pytest.raises(OpsError, match="Registry unavailable"):
         source_image(BrokenImages(), "docker.io/library/example:v1", "linux/amd64")
+
+
+def test_package_builds_once_per_recipe_per_invocation(tmp_path):
+    import shutil
+    from pathlib import Path
+
+    import yaml
+
+    from aidevops.artifacts import Store, package
+
+    class RecordingBuilder:
+        def __init__(self):
+            self.builds = 0
+            self.exports = 0
+
+        def json(self, args):
+            assert args[:3] == ["podman", "image", "inspect"]
+            return [{"Id": "c" * 64, "Os": "linux", "Architecture": "amd64"}]
+
+        def run(self, args, **kwargs):
+            if args[1] == "build":
+                self.builds += 1
+            elif args[1] == "save":
+                self.exports += 1
+                image_archive(
+                    args[args.index("--output") + 1], marker=str(self.exports)
+                )
+            else:
+                assert args[1] in {"tag", "untag"}
+
+    source = Path(__file__).resolve().parents[2] / "examples/full-stack"
+    project = shutil.copytree(source, tmp_path / "project")
+    store = Store(tmp_path / "store")
+    builder = RecordingBuilder()
+    first = store.release(package(project, store.root, "linux/amd64", builder))
+    assert (builder.builds, builder.exports) == (1, 3)
+    assert (
+        len({first.images[s].blob for s in ("api", "web", "worker", "scheduler")}) == 1
+    )
+    assert (
+        first.compose["services"]["api"]["environment"]
+        != first.compose["services"]["web"]["environment"]
+    )
+    path = project / "compose.yaml"
+    value = yaml.safe_load(path.read_text())
+    value["services"]["api"]["build"]["args"] = {"MODE": "special"}
+    value["services"]["web"]["build"]["target"] = "dependencies"
+    path.write_text(yaml.safe_dump(value))
+    second = store.release(package(project, store.root, "linux/amd64", builder))
+    assert (builder.builds, builder.exports) == (4, 8)
+    assert (
+        len({second.images[s].blob for s in ("api", "web", "worker", "scheduler")}) == 3
+    )
+    assert first.images["worker"].blob != second.images["worker"].blob
+
+
+def test_seal_reads_shared_blob_once_but_checks_each_claim(
+    host, release_factory, monkeypatch
+):
+    import aidevops.artifacts as module
+
+    release = host.store.release(release_factory())
+    release.images["another"] = release.images["web"].model_copy()
+    seen = []
+    original = module.inspect_archive
+
+    def inspect(path):
+        seen.append(path)
+        return original(path)
+
+    monkeypatch.setattr(module, "inspect_archive", inspect)
+    host.store.seal(release)
+    assert len(seen) == len(set(seen)) == 3
+    release.images["another"].size += 1
+    with pytest.raises(OpsError, match="size"):
+        host.store.seal(release)
+    release.images["another"].size -= 1
+    release.images["another"].image_id = "sha256:" + "a" * 64
+    with pytest.raises(OpsError, match="identity"):
+        host.store.seal(release)

@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 import signal
 import threading
 import time
@@ -12,6 +13,7 @@ import psycopg
 
 stop = threading.Event()
 role = os.environ.get("ROLE", "api")
+heartbeat = Path("/tmp/last-committed-heartbeat")
 
 
 def connection():
@@ -42,6 +44,7 @@ def initialize():
 
 
 def background():
+    heartbeat.unlink(missing_ok=True)
     initialize()
     with connection() as db:
         if role == "scheduler":
@@ -52,6 +55,7 @@ def background():
                 "INSERT INTO heartbeats(role,pid) VALUES(%s,%s)", (role, os.getpid())
             )
             db.commit()
+            heartbeat.touch()
 
 
 class Handler(BaseHTTPRequestHandler):

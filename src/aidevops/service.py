@@ -119,7 +119,9 @@ class HostService:
             containers = self.runtime.containers(p["stack"])
             return {
                 "stack": current,
-                "observed_fingerprint": self.runtime.fingerprint(p["stack"]),
+                "observed_fingerprint": self.runtime.fingerprint(
+                    p["stack"], containers=containers
+                ),
                 "observed_at": utcnow(),
                 "services": [
                     {

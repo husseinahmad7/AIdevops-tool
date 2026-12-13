@@ -350,7 +350,7 @@ def active_stack(host, release_factory):
             },
             "Id": name,
             "Image": release.images[name].image_id,
-            "State": {"Running": True},
+            "State": {"Running": True, "Status": "running"},
         }
         for name, service in release.spec.services.items()
     ]
@@ -449,3 +449,98 @@ def test_http_verification_targets_are_only_http_services():
             services={"worker": {"role": "worker"}},
             verification={"worker": [{"path": "/"}]},
         )
+
+
+@pytest.mark.parametrize(
+    "status,flag",
+    [("paused", "Paused"), ("restarting", "Restarting"), ("dead", "Dead")],
+)
+def test_inactive_services_fail_despite_running_flag_and_healthy_result(
+    host, release_factory, status, flag, monkeypatch
+):
+    key, _, containers = active_stack(host, release_factory)
+    containers[0]["State"].update(
+        {"Status": status, flag: True, "Health": {"Status": "healthy"}}
+    )
+    result = request(host, "observer", "verify", {"stack": "demo"})
+    assert result["status"] == "failed" and not result["success"]
+    assert result["services"][0]["reason"] == "not_running"
+    runtime = Docker(host.root, host.store, host.secrets)
+    runtime.containers = lambda _: containers
+    with pytest.raises(OpsError) as error:
+        runtime.check_services(host.store.release(key), result["generation"])
+    assert error.value.code == "not_running"
+    runtime.inspect = lambda *_: containers[0]
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    with pytest.raises(OpsError):
+        runtime.wait("worker", attempts=1, condition="service_started")
+
+
+def test_overlapping_schedulers_fail_verification_but_http_can_overlap(
+    host, release_factory
+):
+    import copy
+    from aidevops.runtime import live_services
+
+    key, _, containers = active_stack(host, release_factory)
+    release = host.store.release(key)
+    generation = host.state.stack("demo")["definition"]["generation"]
+    web = next(c for c in containers if c["Config"]["Labels"][SERVICE] == "web")
+    old = copy.deepcopy(web)
+    old["Id"] = "previous"
+    old["Config"]["Labels"][GENERATION] = "older"
+    containers.append(old)
+    assert all(
+        item["success"]
+        for item in live_services(host.runtime, release, generation, containers)
+    )
+    release.spec.services["web"].role = "scheduler"
+    for c in (old, web):
+        c["Config"]["Labels"][ROLE] = "scheduler"
+    services = live_services(host.runtime, release, generation, containers)
+    assert (
+        next(s for s in services if s["service"] == "web")["reason"]
+        == "unfenced_worker"
+    )
+
+
+def test_verify_uses_two_snapshots_and_only_reports_log_policy_match(
+    host, release_factory, monkeypatch
+):
+    from aidevops.runtime import LOG_OPTIONS
+
+    _, _, containers = active_stack(host, release_factory)
+    calls = []
+
+    def snapshot(stack):
+        calls.append(stack)
+        return containers
+
+    host.runtime.containers = snapshot
+    monkeypatch.setattr(
+        host.state, "completed_jobs", lambda _: pytest.fail("No jobs in the stack")
+    )
+    for c in containers:
+        c["HostConfig"] = {
+            "LogConfig": {
+                "Type": "local",
+                "Config": {**LOG_OPTIONS, "unrelated": "withheld-input"},
+            }
+        }
+    containers[1]["HostConfig"]["LogConfig"]["Config"]["max-file"] = "99"
+    result = request(host, "observer", "verify", {"stack": "demo"})
+    assert calls == ["demo", "demo"]
+    assert [s["log_policy_match"] for s in result["services"]] == [True, False]
+    assert "withheld-input" not in json.dumps(result)
+
+
+def test_docker_failure_means_observation_unknown(host, release_factory):
+    active_stack(host, release_factory)
+
+    def unavailable(*_):
+        raise OpsError("command_failed", "private Docker response")
+
+    host.runtime.containers = unavailable
+    result = request(host, "observer", "verify", {"stack": "demo"})
+    assert result["status"] == "unknown" and not result["success"]
+    assert "private" not in json.dumps(result)

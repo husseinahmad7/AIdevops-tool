@@ -117,10 +117,11 @@ def lab(tmp_path_factory):
         host_id="aidevops-test-" + uuid.uuid4().hex,
         stacks={"demo": "staging"},
         principals={
+            "agent": {"capabilities": ["read", "plan", "apply"], "stacks": ["demo"]},
             "operator": {
                 "capabilities": ["read", "plan", "apply", "approve", "admin"],
                 "stacks": ["demo"],
-            }
+            },
         },
         tls=False,
         http_port=http_port,
@@ -280,6 +281,29 @@ def test_bluegreen_preserves_requests_and_persistent_data(lab):
         )
         == 1
     )
+
+
+def test_paused_worker_fails_fresh_verification_even_while_http_serves(lab):
+    before = lab.call("verify", {"stack": "demo"})
+    assert before["success"], before
+    worker = next(s for s in before["services"] if s["service"] == "worker")
+    assert (
+        worker["evidence"] == "container_healthcheck" and worker["health"] == "healthy"
+    )
+    assert worker["log_policy_match"] is True
+    container = f"ad-demo-{before['generation']}-worker"
+    commands = lab.service.runtime.commands
+    commands.run(["docker", "pause", container])
+    try:
+        result = lab.call("verify", {"stack": "demo"})
+        assert result["status"] == "failed" and not result["success"], result
+        assert result["http_checks"]
+        worker = next(s for s in result["services"] if s["service"] == "worker")
+        assert worker["reason"] == "not_running" and worker["state"] == "paused"
+    finally:
+        commands.run(["docker", "unpause", container])
+    lab.service.runtime.wait(container)
+    assert lab.call("verify", {"stack": "demo"})["success"]
 
 
 def test_failed_readiness_retains_previous_release(lab):

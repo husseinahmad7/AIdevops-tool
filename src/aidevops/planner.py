@@ -6,6 +6,7 @@ from .compose import (
     dependency_order,
     secret_refs,
     stable_fingerprints,
+    validate_lifecycle,
 )
 from .errors import require
 from .models import Plan
@@ -200,12 +201,27 @@ def validate_release(release):
                 "Direct HTTP-to-worker discovery is unsupported",
             )
     dependency_order(compose)
+    validate_lifecycle(release.spec, compose)
 
 
 class Planner:
     def __init__(self, state, store, secrets, policy, runtime):
         self.state, self.store, self.secrets = state, store, secrets
         self.policy, self.runtime = policy, runtime
+
+    @staticmethod
+    def check_namespace(stack, other):
+        # Traefik keys are STACK--SERVICE. A prefix collision makes removal and
+        # verification ambiguous, even if the deployments use different domains.
+        require(
+            stack == other
+            or not (
+                (stack + "--").startswith(other + "--")
+                or (other + "--").startswith(stack + "--")
+            ),
+            "route_namespace",
+            "Stack route prefix overlaps another deployed stack",
+        )
 
     def references(self, release, action):
         refs = secret_refs(release)
@@ -227,6 +243,14 @@ class Planner:
         stack = release.spec.stack
         self.policy.allow(principal, "plan", stack)
         environment = self.policy.environment(stack)
+        # Bind the generation before inspecting any stack. An admission racing
+        # these reads must invalidate this plan, never attach it to newer state.
+        generation = self.state.generation()
+        require(
+            not self.state.outstanding(),
+            "host_busy",
+            "Wait for the current operation before planning",
+        )
         previous = self.state.stack(stack)
         stable_contract = self.state.stable_contract(stack)
         require(
@@ -338,6 +362,7 @@ class Planner:
         )
         for other in self.state.stacks():
             if other["name"] != stack:
+                self.check_namespace(stack, other["name"])
                 domains = {
                     s.domain
                     for s in self.store.release(other["release"]).spec.services.values()
@@ -437,7 +462,7 @@ class Planner:
             action=action,
             release=release_hash,
             previous_release=previous["release"] if previous else None,
-            expected_generation=self.state.generation(),
+            expected_generation=generation,
             policy_digest=self.policy.fingerprint,
             observed_fingerprint=self.runtime.fingerprint(stack),
             secret_fingerprint=self.secrets.fingerprint(refs),
@@ -456,6 +481,11 @@ class Planner:
                 else ["preserve original data and stop for operator inspection"]
             ),
         )
+        require(
+            self.state.generation() == generation,
+            "stale_generation",
+            "Host changed while planning",
+        )
         key = self.state.plan(plan)
         return {"plan_hash": key, "plan": plan.model_dump(mode="json")}
 
@@ -465,7 +495,16 @@ class Planner:
             "stale_policy",
             "Host policy changed",
         )
+        current = self.state.stack(plan.stack)
+        require(
+            (current["release"] if current else None) == plan.previous_release,
+            "stale_generation",
+            "Current release changed since planning",
+        )
+        for other in self.state.stacks():
+            self.check_namespace(plan.stack, other["name"])
         release = self.store.release(plan.release)
+        validate_release(release)
         self.store.seal(release)
         require(
             self.runtime.fingerprint(plan.stack) == plan.observed_fingerprint,

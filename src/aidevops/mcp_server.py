@@ -4,11 +4,12 @@ from pathlib import Path
 from typing import Literal
 
 from .artifacts import Store, package
+from .checks import check_project as inspect_project
 from .client import target_client, upload
 from .errors import OpsError, require
 
 
-def create_server(targets: Path, store_path: Path, project_roots=()):
+def create_server(targets: Path, store_path: Path, project_roots=(), *, check_roots=()):
     from mcp.server.fastmcp import FastMCP
 
     server = FastMCP(
@@ -18,7 +19,7 @@ def create_server(targets: Path, store_path: Path, project_roots=()):
 
     def client(name):
         remote = target_client(targets, name)
-        info = remote.verify()
+        info = remote.host_info
         require(
             not set(info["capabilities"]).intersection({"admin", "approve"}),
             "mcp_credential",
@@ -94,8 +95,30 @@ def create_server(targets: Path, store_path: Path, project_roots=()):
         """List backups and whether restoration was actually verified."""
         return call(target, "backups", {"stack": stack})
 
-    if project_roots:
-        allowed = tuple(Path(p).expanduser().resolve() for p in project_roots)
+    allowed = {Path(p).expanduser().resolve() for p in project_roots}
+    checkable = allowed | {Path(p).expanduser().resolve() for p in check_roots}
+    if checkable:
+
+        @server.tool()
+        def check_project(
+            project: str, platform: Literal["linux/amd64", "linux/arm64"] | None = None
+        ) -> dict:
+            """Check an allowlisted local project's Compose settings. No build, SSH, or approval. Review warnings before packaging."""
+            try:
+                root = Path(project).expanduser().resolve()
+                require(
+                    root in checkable and root.is_dir(),
+                    "check_scope",
+                    "Project is not explicitly allowlisted for checks",
+                )
+                return inspect_project(root, platform)
+            except OpsError as exc:
+                return {
+                    "error": {"code": exc.code, "message": str(exc)},
+                    "success": False,
+                }
+
+    if allowed:
 
         @server.tool()
         def prepare_release(
@@ -122,10 +145,14 @@ def main():
         "--store", type=Path, default=Path.home() / ".cache/aidevops/artifacts"
     )
     parser.add_argument("--allow-build-project", action="append", type=Path, default=[])
+    parser.add_argument("--allow-check-project", action="append", type=Path, default=[])
     args = parser.parse_args()
-    create_server(args.targets, args.store, args.allow_build_project).run(
-        transport="stdio"
-    )
+    create_server(
+        args.targets,
+        args.store,
+        args.allow_build_project,
+        check_roots=args.allow_check_project,
+    ).run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -145,11 +145,16 @@ class Executor:
             if plan.action == "maintenance":
                 runtime.stop_app(release, except_generation=generation)
 
+        def cutover():
+            runtime.check_services(release, generation)
+            runtime.publish(release, generation, self.policy.value)
+
         def verify():
             self.state.update(operation, status="verifying")
             deadline = time.monotonic() + release.spec.soak_seconds
             while True:
                 runtime.verify_routes(release, generation, self.policy.value)
+                runtime.check_services(release, generation)
                 if time.monotonic() >= deadline:
                     break
                 time.sleep(min(1, max(0, deadline - time.monotonic())))
@@ -180,10 +185,7 @@ class Executor:
             ),
             ("stage_http", lambda: runtime.http(release, generation, operation)),
             ("handover", lambda: runtime.handover(release, generation, operation)),
-            (
-                "cutover",
-                lambda: runtime.publish(release, generation, self.policy.value),
-            ),
+            ("cutover", cutover),
             ("soak", verify),
             ("retire", lambda: runtime.retire(release, generation)),
             ("commit", commit),
@@ -219,6 +221,7 @@ class Executor:
                 self.runtime.routes_path, canonical(context["routes"]), mode=0o644
             )
             self.runtime.verify_routes(release, generation, self.policy.value)
+            self.runtime.check_services(release, generation)
             self.runtime.stop_app(failed_release, except_generation=generation)
             self.state.set_stack(
                 release.spec.stack, previous["release"], previous["definition"]

@@ -150,3 +150,36 @@ def test_artifact_quota_also_bounds_nonexecuting_writes(host, release_factory, m
     assert failure.value.code == "artifact_quota"
     with host.state.connection() as db:
         assert db.execute("SELECT count(*) FROM plans").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("other", ["demo--ops", "demo-"])
+def test_ambiguous_traefik_prefix_cannot_be_planned_or_admitted(
+    host, release_factory, other
+):
+    release = release_factory()
+    key = request(host, "agent", "plan", {"release": release})["plan_hash"]
+    request(host, "operator", "approve", {"plan_hash": key})
+    host.state.set_stack(other, release, {"generation": "r1"})
+    for method, params in [
+        ("plan", {"release": release}),
+        ("apply", {"plan_hash": key}),
+    ]:
+        with pytest.raises(OpsError) as failure:
+            request(host, "agent", method, params)
+        assert failure.value.code == "route_namespace"
+    assert not host.state.outstanding()
+
+
+def test_concurrent_change_during_plan_cannot_be_bound_to_new_generation(
+    host, release_factory
+):
+    def change(*_, **__):
+        with host.state.connection() as db:
+            db.execute("UPDATE meta SET value=value+1 WHERE key='generation'")
+
+    host.runtime.preflight = change
+    with pytest.raises(OpsError) as error:
+        plan(host, release_factory)
+    assert error.value.code == "stale_generation"
+    with host.state.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0

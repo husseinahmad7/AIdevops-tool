@@ -7,6 +7,7 @@ import yaml
 from pydantic import ValidationError
 
 from .artifacts import Store, package
+from .checks import check_project
 from .client import target_client, upload, wait
 from .compose import find_compose, load_yaml
 from .errors import OpsError, require
@@ -66,6 +67,15 @@ def parser():
     init = sub.add_parser("init")
     init.add_argument("project", type=Path, nargs="?", default=Path.cwd())
     init.add_argument("--stack", required=True)
+    check = sub.add_parser(
+        "check",
+        help="Check project configuration offline without building or deploying",
+    )
+    check.add_argument("project", type=Path, nargs="?", default=Path.cwd())
+    check.add_argument("--platform", choices=["linux/amd64", "linux/arm64"])
+    check.add_argument(
+        "--strict", action="store_true", help="Exit 2 if the project has warnings"
+    )
     for command in ("package", "deploy"):
         child = sub.add_parser(command)
         child.add_argument("project", type=Path, nargs="?", default=Path.cwd())
@@ -137,6 +147,8 @@ def parser():
 def execute(args):
     if args.command == "init":
         return initialize(args.project, args.stack)
+    if args.command == "check":
+        return check_project(args.project, args.platform)
     if args.command in {"package", "deploy"}:
         build_secrets = {}
         for item in args.build_secret:
@@ -149,6 +161,8 @@ def execute(args):
         if args.command == "package":
             return {"release": release, "store": str(args.store)}
     client = target_client(args.targets, args.target)
+    if args.command == "doctor":
+        return client.host_info
     if args.command == "deploy":
         upload(client, Store(args.store), release)
         plan = client.call("plan", {"action": "deploy", "release": release})
@@ -223,6 +237,8 @@ def main():
     try:
         result = execute(args)
         print(json.dumps({"ok": True, "data": result}, indent=2))
+        if args.command == "check" and args.strict and result["warnings"]:
+            return 2
         if args.command == "verify" and result.get("success") is not True:
             return 2
         if (

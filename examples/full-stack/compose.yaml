@@ -34,6 +34,11 @@ services:
   worker:
     build: {context: ./app}
     command: [python, app.py]
+    healthcheck: &heartbeat
+      test: [CMD, python, -c, "import os,time,sys; age = time.time() - os.stat('/tmp/last-committed-heartbeat').st_mtime; sys.exit(0 if 0 <= age < 10 else 1)"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
     environment:
       ROLE: worker
       DB_HOST: db
@@ -47,6 +52,7 @@ services:
   scheduler:
     build: {context: ./app}
     command: [python, app.py]
+    healthcheck: *heartbeat
     environment:
       ROLE: scheduler
       DB_HOST: db
